@@ -22,6 +22,24 @@ describe('ADR 0122 Y4 no re-tag, no silent downgrade', () => {
     expect(decision.reason).toBe('already_published');
   });
 
+  it('admits a version that already points at the very digest being released', () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    expect(decidePicoRelease({
+      candidate: '0.1.9', published: ['0.1.9'], candidateDigest: digest, publishedDigest: digest,
+    })).toEqual({ ok: true, newest: '0.1.9', resumed: true });
+  });
+
+  it('refuses it under another digest, an unread one, or none at all', () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    for (const [candidateDigest, publishedDigest] of [
+      [digest, `sha256:${'b'.repeat(64)}`], [digest, undefined], [undefined, undefined], ['', ''],
+    ]) {
+      expect(decidePicoRelease({
+        candidate: '0.1.9', published: ['0.1.9'], candidateDigest, publishedDigest,
+      }).reason).toBe('already_published');
+    }
+  });
+
   it('refuses a version below the newest published', () => {
     // A downgrade arriving through the normal channel is indistinguishable
     // from a rollback attack; rolling back is a deliberate act elsewhere.

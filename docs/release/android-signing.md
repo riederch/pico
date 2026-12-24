@@ -64,9 +64,10 @@ no repository file - ever sees the key or its password.
   not debuggable, no Android backup, only the launcher exported, the core
   inside. The release key is not in this job.
 - **A tag** (`android_release`): builds again with the release key, checks it
-  against the pinned certificate, and attaches `pico-android-<version>.apk`
-  and its `.sha256` to a draft release, once, never replacing an asset that is
-  already there. Like the `.deb`, the draft is published by hand.
+  against the pinned certificate, and hands `pico-android-<version>.apk` and its
+  `.sha256` to the `release` job. That job attaches them beside the `.deb` to a
+  draft release once every artifact is green, never replacing an asset with
+  other bytes. The draft is published by hand.
 
 The repository is private, so GitHub stores no provenance attestation for it
 (ADR 0122 Y2 is unmet here exactly as for the `.deb`). The checksum says which

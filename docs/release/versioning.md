@@ -171,7 +171,7 @@ This check compares the root package version with package metadata, Pico Home Co
 
 The CI workflow does not carry a hardcoded version number. Semver container tags are derived from pushed Git tags such as `v0.2.0`, so `.github/workflows/ci.yml` is not a version-bearing file.
 
-The shared `verify` job runs `pnpm release:tag-check` before the publication jobs start. The tag must match `v${package.json.version}`. Package version `0.3.2` requires Git tag `v0.3.2`.
+The shared `verify` job runs `pnpm release:tag-check` before anything is built for publication. The tag must match `v${package.json.version}`. Package version `0.3.2` requires Git tag `v0.3.2`.
 
 ## Container image tags
 
@@ -192,8 +192,10 @@ The CI workflow publishes different tag classes for different events:
 | Event | Expected GHCR tags |
 |---|---|
 | Push to `main` | `main` and `sha-*` tags only |
-| Push to `v*` tag | Git ref tag, semver version tag and `sha-*` tag |
+| Push to `v*` tag | `sha-<commit>` from the image jobs; the version, Git ref and `latest` tags from the `release` job, once every artifact is green |
 | Pull request | Build only; no push |
+
+One job, `release`, publishes a version, and it waits for all the others. It attaches the `.deb` and the APK to the draft release and then puts the version on the image digests that were smoke-tested. If any other job is red, nothing carries the version. If `release` itself is interrupted, use GitHub's "Re-run failed jobs": it repeats only that job and leaves alone what is already in place byte for byte. "Re-run all jobs" builds new bytes, which are refused once anything is published.
 
 The Home Assistant add-on versioned image tag must be created by pushing the matching Git tag. A plain docs or code commit to `main` must not mutate an existing semver image tag.
 

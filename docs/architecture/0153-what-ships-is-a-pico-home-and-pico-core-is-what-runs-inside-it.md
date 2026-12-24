@@ -130,6 +130,14 @@ another household's outage.
   by decision (review §6): a person sees package and checksum before anyone
   can download them.
 
+  *Status note, 2026-12-24.* And all of them or none. Four jobs published on
+  their own, so `0.3.0` appeared without a Home and `0.3.1` without a Relay.
+  One job, `release`, now waits for every other, attaches the packages and
+  puts the version on the image digests that were smoke-tested; `split:check`
+  holds that it is the only one that can. A re-run of that job leaves alone
+  what is already there byte for byte and refuses other bytes as before.
+  Exercised locally against a registry, not yet by a tag on GitHub.
+
 - **PK7 - The relay ships with no accounts and says so.** Provisioning is an
   open decision (below), and a container that invented one would be deciding
   it. A relay with no account refuses every registration as

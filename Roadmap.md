@@ -1039,6 +1039,28 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B285 — vier Aufträge veröffentlichten jeder für sich (2026-12-24).** Home,
+Relay, APK und Debian-Paket gingen hinaus, sobald ihr eigener Auftrag grün
+war. Fiel einer, waren die anderen schon draußen, und weil eine Version nie
+zweimal veröffentlicht wird, kostete das jedes Mal eine Nummer: `0.3.0` ohne
+Home, `0.3.1` ohne Relay. Vom Nutzer am selben Tag entschieden: erst alles
+bauen und prüfen, dann veröffentlichen.
+
+Bei einem Tag heißt ein gebautes Bild jetzt nur nach seinem Commit, die
+signierte APK wird abgelegt statt angehängt, und **ein** Auftrag, `release`,
+wartet auf alle anderen, fragt jedes Ziel, hängt die Dateien an den Entwurf
+und gibt zuletzt den Bildern ihren Namen — auf genau den Digest, der
+rauchgetestet wurde. Reißt die Verbindung dabei ab, bringt „Re-run failed
+jobs" ihn zu Ende: was Byte für Byte schon dort liegt, ist kein Konflikt,
+andere Bytes unter demselben Namen bleiben einer.
+
+`split:check` hält es: ein einziger veröffentlichender Auftrag, der über
+`needs` jeden anderen erreicht, und kein Bild, das bei einem Tag schon die
+Version trägt. Fünf Pflanzungen, fünfmal rot. Gegangen mit dem Schritttext aus
+der `ci.yml` gegen eine lokale Registry und ein nachgestelltes `gh`: ganzer
+Durchlauf, Abbruch zwischen Home und Relay mit Fortsetzung, fremde Bytes.
+**Nicht gegangen ist der Weg auf GitHub selbst** — das tut erst ein Tag.
+
 **B284 — der Rauchtest des Relays fiel bei einem von 64 Codes (2026-12-24).**
 Der Tag-Lauf für `v0.3.1` veröffentlichte Home, APK und Debian-Paket, aber
 kein Relay-Bild; `main` war auf demselben Commit grün. Im Protokoll stand
@@ -1051,10 +1073,7 @@ Behoben mit `--` vor dem Code. Nachgefahren mit dem Schritttext aus der
 der Code mit `-` beginnt: vorher derselbe Abbruch, nachher grün. Das Produkt
 war nie betroffen, dort reist der Code als JSON.
 
-**Offen bleibt die Form dahinter:** Home, Relay, APK und Paket veröffentlichen
-je für sich. Fällt eines, sind die anderen schon draußen, und weil eine
-Version nie zweimal veröffentlicht wird, kostet das jedes Mal eine Nummer —
-`0.3.0` ohne Home, `0.3.1` ohne Relay.
+Die Form dahinter ist B285.
 
 **B283 — der erste CI-Lauf baute mit anderen Werkzeugen als der Schreibtisch
 (2026-10-01).** Nach dem Push lief `android_package` auf dem GitHub-Runner:

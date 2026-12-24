@@ -334,6 +334,11 @@ so loudly.
   attacker would rewrite - and fails closed when the registry cannot be
   read, since a registry that did not answer did not say yes.
 
+  Since 2026-12-24 it runs a second time in the `release` job, for both
+  images and with the digest about to be named. A version that already
+  points at that very digest has not changed what it means and passes, so an
+  interrupted release can be finished; any other digest is refused.
+
   The two refusals are different failures and are named separately. An
   accidental re-run and an attempt to change what a version means are
   indistinguishable from the pipeline, so both get the answer for the

@@ -22,6 +22,13 @@ import { fileURLToPath } from 'node:url';
  *   indistinguishable from a rollback attack. Rolling back is a deliberate
  *   act, so it does not travel this path.
  *
+ * **And one thing that is neither** (B285): the same version under the same
+ * digest. The release job names an image that is already built, and when the
+ * network drops between two names its re-run finds the first one in place. A
+ * version that points at the very bytes being released has not changed what it
+ * means. Only that job knows a digest beforehand and passes it; a build that
+ * does not is refused as before.
+ *
  * The published set is read from the registry rather than from anything in
  * this repository: what is out there is the fact, and a local list would be
  * exactly what an attacker rewrites.
@@ -57,6 +64,10 @@ export function decidePicoRelease(input) {
   const known = published.filter((version) => /^\d+\.\d+\.\d+$/u.test(version));
 
   if (known.includes(candidate)) {
+    const { candidateDigest, publishedDigest } = input;
+    if (/^sha256:[0-9a-f]{64}$/u.test(candidateDigest ?? '') && candidateDigest === publishedDigest) {
+      return { ok: true, newest: candidate, resumed: true };
+    }
     return {
       ok: false,
       reason: 'already_published',
@@ -104,6 +115,26 @@ async function readPublishedVersions(image, token) {
   return Array.isArray(body.tags) ? body.tags : [];
 }
 
+/** The digest a version points at, or undefined where it points at nothing. */
+async function readPublishedDigest(image, version, token) {
+  const [, owner, ...rest] = image.split('/');
+  const authority = Buffer.from(`v:${token ?? ''}`).toString('base64');
+  const response = await fetch(`https://ghcr.io/v2/${owner}/${rest.join('/')}/manifests/${version}`, {
+    method: 'HEAD',
+    headers: {
+      accept: 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json',
+      ...(token === undefined ? {} : { authorization: `Bearer ${authority}` }),
+    },
+  });
+  if (response.status === 404) {
+    return undefined;
+  }
+  if (!response.ok) {
+    throw new Error(`registry_unreadable:${response.status}`);
+  }
+  return response.headers.get('docker-content-digest') ?? undefined;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const refType = process.env.GITHUB_REF_TYPE;
   if (refType !== undefined && refType !== 'tag') {
@@ -114,9 +145,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const candidate = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version;
   const image = process.env.PICO_RELEASE_IMAGE ?? 'ghcr.io/riederch/pico/home';
 
+  const candidateDigest = process.env.PICO_RELEASE_DIGEST;
+
   let published;
+  let publishedDigest;
   try {
     published = await readPublishedVersions(image, process.env.GITHUB_TOKEN);
+    if (candidateDigest !== undefined) {
+      publishedDigest = await readPublishedDigest(image, candidate, process.env.GITHUB_TOKEN);
+    }
   } catch (error) {
     // A registry that cannot be read is not a registry that said yes. Failing
     // closed here costs a re-run; failing open would publish over whatever is
@@ -125,7 +162,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(1);
   }
 
-  const decision = decidePicoRelease({ candidate, published });
+  const decision = decidePicoRelease({
+    candidate, published, candidateDigest, publishedDigest,
+  });
   if (!decision.ok) {
     console.error(`Release monotonicity check failed: ${decision.detail}`);
     process.exit(1);
@@ -133,6 +172,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
   console.log(
     `Release monotonicity check passed for ${candidate}`
+    + `${decision.resumed === true ? ' (already published under this very digest)' : ''}`
     + `${decision.newest === null ? ' (first published version).' : ` (newest published ${decision.newest}).`}`,
   );
 }

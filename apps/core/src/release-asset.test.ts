@@ -40,6 +40,30 @@ describe('ADR 0153 PK6 a release asset is attached once', () => {
     expect(decision.reason).toBe('asset_exists');
   });
 
+  it('lets a re-run finish what a dropped connection left half attached', () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    expect(decidePicoReleaseAssets({
+      existing: ['pico.deb'],
+      candidates: ['pico.deb', 'pico.apk'],
+      existingDigests: { 'pico.deb': digest },
+      candidateDigests: { 'pico.deb': digest, 'pico.apk': digest },
+    })).toEqual({ ok: true, attaching: 1, identical: ['pico.deb'] });
+  });
+
+  it('refuses the same name with other bytes, and one with no digest to compare', () => {
+    for (const there of [`sha256:${'b'.repeat(64)}`, undefined, null]) {
+      expect(decidePicoReleaseAssets({
+        existing: ['pico.deb'],
+        candidates: ['pico.deb'],
+        existingDigests: { 'pico.deb': there },
+        candidateDigests: { 'pico.deb': `sha256:${'a'.repeat(64)}` },
+      }).reason).toBe('asset_exists');
+    }
+    expect(decidePicoReleaseAssets({
+      existing: ['pico.deb'], candidates: ['pico.deb'], existingDigests: {}, candidateDigests: {},
+    }).reason).toBe('asset_exists');
+  });
+
   it('refuses to run with nothing to attach', () => {
     const decision = decidePicoReleaseAssets({ existing: [], candidates: [] });
     expect(decision.ok).toBe(false);

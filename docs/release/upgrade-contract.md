@@ -162,7 +162,7 @@ that a host loss is a data loss.
 Everything above is enforced by code in this repository, and code in this
 repository is exactly what a branch protection rule stops somebody from
 bypassing. The pipeline can refuse to publish a version twice
-(`scripts/check-release-monotonic.mjs`), refuse to replace an attached asset
+(`scripts/check-release-monotonic.mjs`), refuse to replace an attached asset with other bytes
 (`scripts/check-release-asset-absent.mjs`) and refuse a tag that disagrees with
 the version (`scripts/check-release-tag.mjs`). **None of that survives a direct
 push to `main` or a moved tag**, because a workflow runs after the fact and a

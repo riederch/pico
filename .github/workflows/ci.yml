@@ -204,9 +204,9 @@ jobs:
   # Android SDK and NDK - the runner images carry both, a developer machine
   # need not - and nothing in the chain depends on it.
   #
-  # Two jobs for the reason the Linux package has two: the one that runs on
-  # every push only reads, and only the tag job holds a token that can write
-  # a release and the key that can sign one.
+  # Two jobs, because only one may hold the key: the one that runs on every
+  # push signs with a throwaway, and the tag job signs for real. Neither can
+  # write a release; that is `release`, at the end of this file.
   android_package:
     name: Build and check the Pico Android app
     timeout-minutes: 45
@@ -245,15 +245,14 @@ jobs:
         run: node apps/android/check-apk.mjs apps/android/out/pico-android-*.apk
 
   android_release:
-    name: Publish the Pico Android app
+    name: Build the signed Pico Android app
     timeout-minutes: 45
     runs-on: ubuntu-latest
     needs: [android_package]
-    # Only on a tag, like the Linux package: an asset on every commit would
-    # make "released" mean nothing.
+    # Only on a tag, like everything that carries a version.
     if: github.ref_type == 'tag'
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -297,29 +296,17 @@ jobs:
       - name: Check the APK against the pinned release certificate
         run: node apps/android/check-apk.mjs apps/android/out/pico-android-*.apk --release
 
-      # The same shape as the Linux package: a draft a person publishes by
-      # hand, attached once and never replaced. The repository is private, so
-      # GitHub stores no provenance attestation for it (ADR 0122 Y2 unmet, as
-      # for the .deb); the checksum says which bytes were checked, not who
-      # built them.
-      - name: Attach the APK to the release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "$tag" --notes "Pico $tag" --draft
-          fi
-          gh release view "$tag" --json assets > release-assets.json
-          node scripts/check-release-asset-absent.mjs release-assets.json \
-            apps/android/out/pico-android-*.apk apps/android/out/pico-android-*.apk.sha256
-          gh release upload "$tag" apps/android/out/pico-android-*.apk \
+      # Handed on, not attached: `release` attaches it beside everything else
+      # or not at all (B285).
+      - name: Keep the signed APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pico-android-release
+          path: |
+            apps/android/out/pico-android-*.apk
             apps/android/out/pico-android-*.apk.sha256
-          echo "### Published Android app" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          cat apps/android/out/pico-android-*.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          if-no-files-found: error
+          retention-days: 7
 
   # ADR 0122 Y1 mit Befund B67. Dieselbe Testmenge dreimal - normal, unter
   # verschobener Uhr, an den beiden Enden des Tages - macht 92 Prozent der
@@ -379,6 +366,10 @@ jobs:
     timeout-minutes: 90
     runs-on: ubuntu-latest
     needs: [verify, suites]
+    # The digest is what `release` publishes under a version, so what gets
+    # the name is exactly what this job built and smoke-tested (B285).
+    outputs:
+      digest: ${{ steps.release_image.outputs.digest }}
     # ADR 0122 Y1. These live on the one job that publishes, rather than on
     # the workflow where the verify job would inherit permissions it has no use
     # for.
@@ -549,7 +540,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=home
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
+          # On a tag this is a candidate and not a release: only the commit
+          # names it, and `release` gives it the version once every other
+          # artifact stands too (B285).
+          tags: ${{ github.ref_type == 'tag' && format('ghcr.io/riederch/pico/home:sha-{0}', github.sha) || steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
       # ADR 0122 Y2. Provenance from the platform's own Sigstore-backed
@@ -601,10 +595,10 @@ jobs:
 
       # ADR 0122 Y3. The digest the release notes have to record, produced by
       # the build rather than copied by hand from a terminal.
-      - name: Report the published digest
+      - name: Report the pushed digest
         if: github.event_name != 'pull_request'
         run: |
-          echo "### Published image" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Pushed image (a version only once the release job names it)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "ghcr.io/riederch/pico/home@${{ steps.release_image.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
@@ -614,6 +608,10 @@ jobs:
     timeout-minutes: 90
     runs-on: ubuntu-latest
     needs: [verify, suites]
+    # The digest is what `release` publishes under a version, so what gets
+    # the name is exactly what this job built and smoke-tested (B285).
+    outputs:
+      digest: ${{ steps.release_image.outputs.digest }}
     # ADR 0153. A second published image, so a second set of the permissions
     # ADR 0122 Y1/Y2 put on the job that publishes rather than on the workflow.
     permissions:
@@ -845,7 +843,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=relay
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
+          # On a tag this is a candidate and not a release: only the commit
+          # names it, and `release` gives it the version once every other
+          # artifact stands too (B285).
+          tags: ${{ github.ref_type == 'tag' && format('ghcr.io/riederch/pico/relay:sha-{0}', github.sha) || steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
       - name: Attest build provenance
@@ -869,25 +870,42 @@ jobs:
             echo "repositories, so ADR 0122 Y2 is unmet for this image too."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Report the published digest
+      - name: Report the pushed digest
         if: github.event_name != 'pull_request'
         run: |
-          echo "### Published image" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Pushed image (a version only once the release job names it)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "ghcr.io/riederch/pico/relay@${{ steps.release_image.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-  client_package:
-    name: Publish the Pico Client package
-    timeout-minutes: 90
+  # B285. The one job that publishes a version, and it waits for all of them.
+  #
+  # Until 2026-12-24 four jobs published on their own as each turned green, so
+  # one red job left half a release behind: `0.3.0` without a Home, `0.3.1`
+  # without a Relay. A version is never published twice, so each half cost a
+  # number. Now everything is built and tested first, every destination is
+  # asked before anything is written, and only then do names appear.
+  #
+  # The order inside is by who can see it. The draft release is visible to
+  # nobody, so it comes first; the image tags are what Home Assistant pulls,
+  # so they come last.
+  #
+  # If the network fails halfway, "Re-run failed jobs" finishes the release:
+  # it repeats this job alone, over the same digests and files, and what is
+  # already in place byte for byte is not a conflict. "Re-run all jobs" builds
+  # new bytes, and those are refused as they should be.
+  release:
+    name: Publish the release
+    timeout-minutes: 30
     runs-on: ubuntu-latest
-    needs: [verify, suites]
+    needs: [verify, suites, home_image, relay_image, android_release]
     # Only on a tag. `main` builds the package and verifies it on every push;
     # what a tag adds is a place to download it from, and a release asset that
     # appeared on every commit would make "released" mean nothing.
     if: github.ref_type == 'tag'
     permissions:
       contents: write
+      packages: write
       id-token: write
       attestations: write
 
@@ -905,12 +923,41 @@ jobs:
           name: pico-client-linux-amd64
           path: client-package
 
-      - name: Verify the checksum that travelled with it
+      # The same for the APK: signed and checked against the pinned
+      # certificate in `android_release`, and only carried from there.
+      - name: Take the signed APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pico-android-release
+          path: android-package
+
+      - name: Verify the checksums that travelled with them
         run: |
           set -euo pipefail
-          cd client-package
-          sha256sum --check ./*.deb.sha256
-          ls -l
+          (cd client-package && sha256sum --check ./*.deb.sha256 && ls -l)
+          (cd android-package && sha256sum --check ./*.apk.sha256 && ls -l)
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Both images asked before either is named, and before the release is
+      # touched: a refusal is only useful while nothing has been published.
+      - name: Verify neither image republishes nor downgrades
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOME_DIGEST: ${{ needs.home_image.outputs.digest }}
+          RELAY_DIGEST: ${{ needs.relay_image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [ -n "$HOME_DIGEST" ] && [ -n "$RELAY_DIGEST" ] || { echo "an image job handed on no digest" >&2; exit 1; }
+          PICO_RELEASE_IMAGE=ghcr.io/riederch/pico/home PICO_RELEASE_DIGEST="$HOME_DIGEST" \
+            node scripts/check-release-monotonic.mjs
+          PICO_RELEASE_IMAGE=ghcr.io/riederch/pico/relay PICO_RELEASE_DIGEST="$RELAY_DIGEST" \
+            node scripts/check-release-monotonic.mjs
 
       - name: Attest the package's provenance
         if: github.event.repository.private == false
@@ -934,17 +981,14 @@ jobs:
       # and the token it uses is the one this job already has.
       #
       # Created as a draft, deliberately (decided 2026-09-10 on the external
-      # review's §6): a person sees the package and its checksum before anyone
-      # can download it, and publishes it by hand. The repository is private
-      # and unattested, so that look is the one place somebody checks.
+      # review's §6): a person sees the files and their checksums before
+      # anyone can download them, and publishes them by hand.
       #
-      # Attached once, never replaced. This used `--clobber` until 2026-09-10,
-      # and this job waits on `verify` and `suites` only - the monotonicity
-      # check runs in the two image jobs, not here - so a tag the registry had
-      # refused could still have its `.deb` swapped under the same name.
-      # `check-release-asset-absent.mjs` asks the release what is already
-      # attached and ends this job before the upload if any name collides.
-      - name: Attach the package to the release
+      # Attached once, never replaced. `check-release-asset-absent.mjs` asks
+      # the release what is already attached and ends this job before the
+      # upload if any name is there with other bytes. It writes down what is
+      # still missing, so a re-run attaches the rest and nothing twice.
+      - name: Attach the packages to the draft release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -954,9 +998,36 @@ jobs:
             gh release create "$tag" --title "$tag" --notes "Pico $tag" --draft
           fi
           gh release view "$tag" --json assets > release-assets.json
-          node scripts/check-release-asset-absent.mjs release-assets.json client-package/*.deb client-package/*.deb.sha256
-          gh release upload "$tag" client-package/*.deb client-package/*.deb.sha256
-          echo "### Published client package" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          cat client-package/*.deb.sha256 >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          node scripts/check-release-asset-absent.mjs --missing missing-assets.txt release-assets.json \
+            client-package/*.deb client-package/*.deb.sha256 \
+            android-package/*.apk android-package/*.apk.sha256
+          mapfile -t missing < missing-assets.txt
+          if [ "${#missing[@]}" -gt 0 ]; then
+            gh release upload "$tag" "${missing[@]}"
+          fi
+          {
+            echo "### Attached to the draft release"
+            echo '```'
+            cat client-package/*.deb.sha256 android-package/*.apk.sha256
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Last, because this is what an installation pulls. No build here: each
+      # name is put on the digest its job smoke-tested, and read back.
+      - name: Name the tested images after the version
+        env:
+          HOME_DIGEST: ${{ needs.home_image.outputs.digest }}
+          RELAY_DIGEST: ${{ needs.relay_image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          name_image() {
+            docker buildx imagetools create --tag "$1:${tag#v}" --tag "$1:$tag" --tag "$1:latest" "$1@$2"
+            for name in "${tag#v}" "$tag" latest; do
+              found=$(docker buildx imagetools inspect "$1:$name" --format '{{.Manifest.Digest}}')
+              [ "$found" = "$2" ] || { echo "$1:$name is $found, not the tested $2" >&2; exit 1; }
+            done
+            printf '### Published image\n```\n%s:%s@%s\n```\n' "$1" "${tag#v}" "$2" >> "$GITHUB_STEP_SUMMARY"
+          }
+          name_image ghcr.io/riederch/pico/home "$HOME_DIGEST"
+          name_image ghcr.io/riederch/pico/relay "$RELAY_DIGEST"

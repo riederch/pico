@@ -311,8 +311,8 @@ for (const job of jobs) {
  * **Und der eine Schritt, der nichts mit `pnpm` startet** (externes Review
  * vom 2026-09-09, §3; entschieden am 2026-09-10).
  *
- * Der Client-Job haengt sein Paket mit `gh release upload` an das Release. Bis
- * zu diesem Tag stand `--clobber` dahinter, und der Job wartet nur auf
+ * Der Client-Job hing sein Paket mit `gh release upload` an das Release. Bis
+ * zu diesem Tag stand `--clobber` dahinter, und der Job wartete nur auf
  * `verify` und `suites` - die Monotoniepruefung laeuft in den Bild-Jobs. Ein
  * Tag, den die Registry abgelehnt hatte, konnte sein `.deb` also trotzdem
  * unter demselben Namen tauschen. Die Entscheidung liegt jetzt in
@@ -353,6 +353,64 @@ for (const upload of uploads) {
   }
 }
 
+/**
+ * **Eine Version wird an einer Stelle veroeffentlicht, und die wartet auf
+ * alles** (Befund B285).
+ *
+ * Bis zum 2026-12-24 veroeffentlichten vier Auftraege je fuer sich, sobald sie
+ * gruen waren. Fiel einer, waren die anderen schon draussen: `0.3.0` ohne
+ * Home, `0.3.1` ohne Relay. Gehalten wird deshalb dreierlei: nur ein Auftrag
+ * darf ein Release schreiben oder einem Bild einen Namen geben; er haengt
+ * ueber `needs` an jedem anderen; und ein Bau, der bei einem Tag etwas
+ * hochlaedt, nennt es dort nach dem Commit und nicht nach der Version.
+ */
+const code = (job) => job.lines.filter((line) => !/^\s*#/u.test(line)).join('\n');
+const publishers = jobs.filter((job) => /gh release (?:create|upload|edit)\b|imagetools create\b|^\s+contents:\s*write\s*$/mu.test(code(job)));
+if (publishers.length !== 1) {
+  errors.push(
+    `${publishers.length} jobs in ci.yml can publish a release (${publishers.map((job) => job.name).join(', ') || 'none'}); `
+    + 'it has to be exactly one. Two that publish on their own leave half a release behind when '
+    + 'either is red, and a version is never published twice.',
+  );
+}
+for (const publisher of publishers) {
+  const reached = new Set([publisher.name]);
+  for (const name of reached) {
+    for (const next of jobs.find((job) => job.name === name)?.needs ?? []) {
+      reached.add(next);
+    }
+  }
+  const ignored = jobs.map((job) => job.name).filter((name) => !reached.has(name));
+  if (ignored.length > 0) {
+    errors.push(
+      `Job \`${publisher.name}\` publishes without waiting for ${ignored.join(', ')}. What it does `
+      + 'not wait for can turn red after the release is out.',
+    );
+  }
+}
+let candidates = 0;
+for (const job of jobs) {
+  for (const step of code(job).split(/\n(?= {6}- )/u)) {
+    if (!/uses: docker\/build-push-action@/u.test(step) || !/^\s+push:/mu.test(step)) {
+      continue;
+    }
+    candidates += 1;
+    const tags = /^\s+tags:\s*(.*)$/mu.exec(step)?.[1] ?? '';
+    if (!/^\$\{\{ github\.ref_type == 'tag' && format\('[^']+:sha-\{0\}', github\.sha\) \|\| /u.test(tags)) {
+      errors.push(
+        `Job \`${job.name}\` pushes an image on a tag under a name that is not its commit `
+        + `(\`tags: ${tags}\`). The version belongs to the release job, after everything is green.`,
+      );
+    }
+  }
+}
+if (candidates === 0) {
+  errors.push(
+    'ci.yml pushes no image, so the rule about what a pushed image may be called has no subject. '
+    + 'A reader that finds no subject is broken, not clean.',
+  );
+}
+
 if (errors.length > 0) {
   console.error('Verify-split check failed:');
   for (const error of errors) {
@@ -366,5 +424,6 @@ console.log(
   + `once across ${started.length} pnpm invocations in ci.yml; `
   + `${besideTheChain.size} run beside the chain with a reason; `
   + `${chainJobs.length} jobs carry the chain, and everything that waits for one waits for all; `
-  + `${uploads.length} release upload${uploads.length === 1 ? '' : 's'}, each asking what is attached first, none clobbering).`,
+  + `${uploads.length} release upload${uploads.length === 1 ? '' : 's'}, each asking what is attached first, none clobbering; `
+  + `one job publishes and waits for the other ${jobs.length - 1}, and ${candidates} image pushes are named after their commit on a tag).`,
 );
