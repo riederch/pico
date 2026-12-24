@@ -1039,6 +1039,28 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B290 — die ersten Routen verlassen `app.ts` (2026-12-24, P8).** Zwei Grenzen
+auf einmal, wieder wörtlich: `reader-custody-surface.ts` trägt die zwölf
+Routen der Leser-Verwahrung und die sechs Vorgänge, die sie mit Pico Link
+teilt; `operator-surface.ts` trägt Bootstrap, Anmeldung, Abmeldung und
+Kennwortwechsel des Operators und die Frage, ob er noch zu diesem Home gehört.
+`foundation-response.ts` hält, was beide mit `app.ts` teilen. Verloren gingen
+nur Importzeilen; geändert ist eine Bedingung, die jetzt fragt statt liest, ob
+die Hostschlüssel geprüft sind. `app.ts` ist 500 Zeilen kürzer. Dort bleiben
+die Zugangsklassen und der Haken, der sie durchsetzt.
+
+**Der Fund lag im Tor.** `surface:check` sucht den Aufrufer einer Route überall
+ausser in `app.ts`. Ein Routenmodul daneben bürgte also mit seiner eigenen
+Registrierung dafür, dass jemand die Route ruft. Gepflanzt: eine neue Route
+ohne Aufrufer blieb unerwähnt. `registered-routes.mjs` leitet die Routenmodule
+jetzt aus den Importen von `app.ts` ab, und das Tor schliesst sie aus; dieselbe
+Pflanzung ist rot. Nebenbei zählt `route:walk` jetzt auch `/health` und die
+drei Routen der Weboberfläche mit, die vorher ausserhalb seines Nenners lagen.
+
+36 direkte Tests, fünfzehn Pflanzungen in den Modulen. Zwei blieben zuerst
+grün: ein Operator, der inzwischen an ein anderes Home gebunden ist, und der
+neue Bootstrap-Code nach einem Fehlschlag. Beide sind jetzt geprüft und rot.
+
 **B289 — der Move-In und die fremden Aussagen stehen für sich (2026-12-24,
 P8).** Das nächste Stück aus `app.ts`, wieder wörtlich. `home-claim.ts` prüft,
 was ein Anspruch auf ein unbewohntes Home mitbringen muss: Umschlag, Bindung an

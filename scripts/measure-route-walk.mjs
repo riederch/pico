@@ -157,22 +157,18 @@ const unanswered = served.filter((route) => !answered.has(route) && !invisible.h
 /**
  * Gezählt wird der Schnitt, nicht die Mitschrift.
  *
- * Das Home beantwortet auch, was nicht in `app.ts` steht, und eine Zahl, die
- * das mitzählte, sagte „so viele der bedienten" über etwas anderes. Was
- * ausserhalb liegt, wird daneben genannt statt in die Quote gerechnet.
- *
- * Das Beispiel, das hier stand, war falsch: `/health` komme „aus einem
- * Plugin". Es stand die ganze Zeit als `app.get` in `app.ts` und wurde von
- * `servedRoutes()` gefunden. Seit Befund B217 liegt es in `health.ts`, neben
- * seiner Sonde und seinem eigenen Deckel - also stimmt der Satz jetzt, nur aus
- * einem anderen Grund, und das ist kein Grund, ihn stehen zu lassen.
+ * Das Home kann auch beantworten, was der gemeinsame Leser nicht kennt, etwa
+ * eine Route aus einem Plugin. Eine Zahl, die das mitzählte, sagte „so viele
+ * der bedienten" über etwas anderes; es wird daneben genannt. Bis Befund B290
+ * stand `/health` dort, weil der Leser nur `app.ts` las. Er folgt jetzt den
+ * Routenmodulen, und die Liste ist seither leer.
  */
 const servedSet = new Set(served);
 const answeredServed = [...answered].filter((route) => servedSet.has(route));
 const answeredElsewhere = [...answered].filter((route) => !servedSet.has(route));
 console.log(`\n${answeredServed.length} of ${served.length} served routes answered another process with a success.`);
 if (answeredElsewhere.length > 0) {
-  console.log(`${answeredElsewhere.length} more came from outside \`app.ts\`: ${answeredElsewhere.sort().join(', ')}`);
+  console.log(`${answeredElsewhere.length} more came from outside the route modules: ${answeredElsewhere.sort().join(', ')}`);
 }
 if (refusedOnly.size > 0) {
   console.log(`${refusedOnly.size} were reached and only ever refused: ${[...refusedOnly].sort().join(', ')}`);

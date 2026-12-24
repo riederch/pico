@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +26,6 @@ const repoRoot = join(fileURLToPath(new URL('..', import.meta.url)));
 const ts = createRequire(import.meta.url)('typescript');
 
 export const picoAppSourcePath = 'apps/core/src/app.ts';
-const constantSources = [picoAppSourcePath, 'apps/core/src/link-intake-listener.ts'];
-
 function parse(path) {
   return ts.createSourceFile(
     path,
@@ -36,6 +34,52 @@ function parse(path) {
     true,
   );
 }
+
+const verbs = new Set(['get', 'post', 'put', 'delete', 'patch']);
+
+/** Jeder Aufruf `app.<verb>(…)` in einer Quelle. */
+function routeCalls(source) {
+  const calls = [];
+  (function scan(node) {
+    if (ts.isCallExpression(node)
+      && ts.isPropertyAccessExpression(node.expression)
+      && verbs.has(node.expression.name.text)
+      && node.expression.expression.getText() === 'app'
+      && node.arguments.length >= 1) {
+      calls.push(node);
+    }
+    node.forEachChild(scan);
+  })(source);
+  return calls;
+}
+
+const appSource = parse(picoAppSourcePath);
+
+/** Die Nachbarn, die `app.ts` selbst holt: `./x.js` steht für `apps/core/src/x.ts`. */
+const importedByApp = appSource.statements
+  .filter((node) => ts.isImportDeclaration(node) && node.moduleSpecifier.text.startsWith('./'))
+  .map((node) => `apps/core/src/${node.moduleSpecifier.text.slice(2).replace(/\.js$/u, '.ts')}`)
+  .filter((path) => existsSync(join(repoRoot, path)));
+
+/**
+ * Wo Routen bedient werden: `app.ts` und jedes Modul, das es holt und das
+ * selbst `app.<verb>(…)` ruft (Befund B290).
+ *
+ * **Abgeleitet und nicht aufgezählt.** Seit P8 stehen Routen neben `app.ts`,
+ * und eine Liste hier wäre die, die jemand beim nächsten Schnitt vergisst.
+ * `check-surface-classes` sucht Aufrufer überall ausser in diesen Dateien; ein
+ * Routenmodul, das es nicht kennt, bürgt mit seiner eigenen Registrierung
+ * dafür, dass jemand die Route ruft. Laut wird das nur bei Routen, die dort
+ * schon als ungerufen begründet stehen - bei einer neuen bliebe es still.
+ */
+const routeSources = new Map([[picoAppSourcePath, appSource]]);
+for (const path of new Set(importedByApp)) {
+  const source = parse(path);
+  if (routeCalls(source).length > 0) routeSources.set(path, source);
+}
+export const picoRouteSourcePaths = [...routeSources.keys()];
+
+const constantSources = [...picoRouteSourcePaths, 'apps/core/src/link-intake-listener.ts'];
 
 /** Jede Zeichenketten-Konstante, die einer dieser Quellen erklärt. */
 function stringConstants() {
@@ -62,8 +106,6 @@ const valueOf = (node) => {
   if (ts.isIdentifier(node)) return constants.get(node.text);
   return undefined;
 };
-
-const appSource = parse(picoAppSourcePath);
 
 /**
  * `accessClasses.register(method, route, class)`, mit aufgelösten Bezeichnern.
@@ -98,18 +140,12 @@ export function picoRegisteredRoutes() {
 export function picoServedRoutes() {
   const served = new Set();
   const unreadable = [];
-  const verbs = new Set(['get', 'post', 'put', 'delete', 'patch']);
-  (function scan(node) {
-    if (ts.isCallExpression(node)
-      && ts.isPropertyAccessExpression(node.expression)
-      && verbs.has(node.expression.name.text)
-      && node.expression.expression.getText() === 'app'
-      && node.arguments.length >= 1) {
+  for (const source of routeSources.values()) {
+    for (const node of routeCalls(source)) {
       const route = valueOf(node.arguments[0]);
       if (route === undefined) unreadable.push(node.arguments[0].getText().slice(0, 60));
       else served.add(`${node.expression.name.text.toUpperCase()} ${route}`);
     }
-    node.forEachChild(scan);
-  })(appSource);
+  }
   return { served: [...served], unreadable };
 }

@@ -20,7 +20,7 @@ import { statfsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   buildPicoHomeFoundingSignatureInput,
   validateFoundationEventPayload,
@@ -78,14 +78,7 @@ import {
   type PicoHomeContinuitySignatureInput,
   type PicoMemoryContentItem,
   type PicoMemoryContentListResponse,
-  type PicoReaderCustodyDomainLifecycleRecord,
-  type PicoReaderCustodyDomainRecord,
   type PicoReaderCustodyItemRecord,
-  type PicoReaderCustodyKekRotationRecord,
-  type PicoReaderCustodyReaderGrantLifecycleRecord,
-  type PicoReaderCustodyReaderGrantRecord,
-  type PicoReaderCustodyWriterGrantLifecycleRecord,
-  type PicoReaderCustodyWriterGrantRecord,
   type PicoRealtimeTicketResponse,
   type PicoRetentionPolicyListResponse,
   type PicoRetentionPolicyResponse,
@@ -258,8 +251,6 @@ import { RetentionSweeper } from './retention-sweep.js';
 import { AccessClassRegistry, DESTRUCTIVE_CONFIRM_FIELD, isFoundationApiRoute } from './access-classes.js';
 import { PICO_HEALTH_PATH, registerPicoHealthRoute } from './health.js';
 import {
-  OperatorOverloadedError,
-  OperatorRequestError,
   type OperatorHomeBinding,
   type OperatorStore,
 } from './operator-store.js';
@@ -306,6 +297,13 @@ import {
   toPicoHomeClaimStateResponse,
   type PendingPicoHomeClaim,
 } from './home-claim.js';
+import {
+  sendNoStore,
+  unauthorized,
+  type FoundationOperationResult,
+} from './foundation-response.js';
+import { createOperatorAuthority, registerOperatorRoutes } from './operator-surface.js';
+import { createReaderCustodyOperations, registerReaderCustodyRoutes } from './reader-custody-surface.js';
 import { isNonEmptyString, isRecord } from './request-fields.js';
 import {
   parseIdentitySessionRequest,
@@ -329,7 +327,6 @@ import {
   PicoShareEnvelopeIssuer,
   type PicoShareEnvelopePrepareInput,
 } from './share-envelope.js';
-import type { ReaderCustodyFailureReason } from './reader-custody.js';
 
 const SERVICE_VERSION = '0.3.2';
 // The wire-contract version, owned by @pico/protocol and deliberately not tied
@@ -438,11 +435,6 @@ interface RealtimeSocket {
   ping(): void;
   terminate(): void;
   on(event: 'close' | 'pong', listener: () => void): void;
-}
-
-interface FoundationOperationResult {
-  statusCode: number;
-  body: Record<string, unknown>;
 }
 
 // A bearer resolves to one typed authority. In particular, an identity-bound
@@ -768,59 +760,16 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
     }
   }
 
-  function currentOperatorHomeBinding(): OperatorHomeBinding | undefined {
-    const founding = store.picoHomeFoundingRecord()?.founding;
-
-    // A row alone is not enough after restore. `homeHostKeys` is populated for
-    // a claimed Home only after custody fingerprints and both founding
-    // signatures have been re-verified. Treat unverifiable founding state as
-    // no current binding, then distinguish it from a genuinely unclaimed Home
-    // in `operatorPrincipalIsCurrent`.
-    if (founding === undefined || homeHostKeys === undefined) {
-      return undefined;
-    }
-
-    return {
-      homeId: founding.homeId,
-      foundingId: founding.foundingId,
-      hostSigningKeyFingerprintHex: founding.hostSigningKeyFingerprintHex,
-    };
-  }
-
-  function sameOperatorHomeBinding(
-    left: OperatorHomeBinding | undefined,
-    right: OperatorHomeBinding | undefined,
-  ): boolean {
-    if (left === undefined || right === undefined) {
-      return left === right;
-    }
-
-    return left.homeId === right.homeId
-      && left.foundingId === right.foundingId
-      && left.hostSigningKeyFingerprintHex === right.hostSigningKeyFingerprintHex;
-  }
-
-  function currentOperatorPrincipal(): Extract<SessionPrincipal, { kind: 'operator' }> {
-    const homeBinding = operators.get()?.homeBinding;
-
-    return {
-      kind: 'operator',
-      ...(homeBinding === undefined ? {} : { homeBinding }),
-    };
-  }
-
-  function operatorPrincipalIsCurrent(
-    principal: Extract<SessionPrincipal, { kind: 'operator' }>,
-  ): boolean {
-    const operator = operators.get();
-    const foundingExists = store.picoHomeFoundingRecord() !== undefined;
-    const currentHomeBinding = currentOperatorHomeBinding();
-
-    return operator !== undefined
-      && !(foundingExists && currentHomeBinding === undefined)
-      && sameOperatorHomeBinding(principal.homeBinding, operator.homeBinding)
-      && sameOperatorHomeBinding(principal.homeBinding, currentHomeBinding);
-  }
+  const operatorAuthority = createOperatorAuthority({
+    store,
+    operators,
+    homeHostKeysVerified: () => homeHostKeys !== undefined,
+  });
+  const {
+    currentOperatorHomeBinding,
+    sameOperatorHomeBinding,
+    operatorPrincipalIsCurrent,
+  } = operatorAuthority;
 
   function isCurrentHomeHostPico(
     principal: Extract<SessionPrincipal, { kind: 'pico_identity' }>,
@@ -3704,148 +3653,15 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
     };
   }
 
-  /**
-   * ADR 0086 mit ADR 0130 E5. Das Schreibrecht als Autoritätsressource.
-   *
-   * **Es fehlte in dieser Liste**, und das war die einzige echte Lücke von
-   * vieren, die am 2026-08-26 wie vier aussahen: Domäne, Leser-Grant,
-   * Leser-Lebenslauf, Rotation und Frische-Nachweis gehen längst durch diese
-   * eine Tür. Ein eigener Vorgang je Aufzeichnung wäre eine zweite Tür in
-   * eine geschlossene Liste gewesen, die ADR 0107 absichtlich klein hält.
-   */
-  function recordReaderCustodyWriterGrant(body: unknown): FoundationOperationResult {
-    const result = readerCustody.recordWriterGrant(
-      body as PicoReaderCustodyWriterGrantRecord,
-    );
-    if (!result.ok) {
-      return {
-        statusCode: readerCustodyFailureStatus(result.reason),
-        body: { error: result.reason },
-      };
-    }
-    return {
-      statusCode: result.inserted ? 201 : 200,
-      body: { writerGrant: result.value as unknown as Record<string, unknown> },
-    };
-  }
-
-  function recordReaderCustodyDomain(body: unknown): FoundationOperationResult {
-    const result = readerCustody.recordDomain(body as PicoReaderCustodyDomainRecord);
-    if (!result.ok) {
-      return {
-        statusCode: readerCustodyFailureStatus(result.reason),
-        body: { error: result.reason },
-      };
-    }
-    return {
-      statusCode: result.inserted ? 201 : 200,
-      body: { domain: result.value as unknown as Record<string, unknown> },
-    };
-  }
-
-  async function recordReaderCustodyReaderGrant(
-    body: unknown,
-  ): Promise<FoundationOperationResult> {
-    const result = await readerCustody.recordReaderGrant(
-      body as PicoReaderCustodyReaderGrantRecord,
-    );
-    if (!result.ok) {
-      return {
-        statusCode: readerCustodyFailureStatus(result.reason),
-        body: { error: result.reason },
-      };
-    }
-    return {
-      statusCode: result.inserted ? 201 : 200,
-      body: { readerGrant: result.value as unknown as Record<string, unknown> },
-    };
-  }
-
-  /**
-   * ADR 0082 mit ADR 0130 E5. Einen Lesezugang beenden, von dem Gerät aus,
-   * das ihn vergeben hat.
-   *
-   * Dieselbe Asymmetrie, die E5 für Mitgliedschaften benannt hat, eine
-   * Ressource weiter: `reader_custody_reader_grant` ging über Link, das
-   * Beenden nicht. Jemand konnte also einen Lesezugang von seinem eigenen
-   * Gerät aus vergeben und brauchte danach eine Foundation-Sitzung, um ihn zu
-   * widerrufen - was in der Praxis heißt, ihn nicht widerrufen zu können.
-   *
-   * Der Speicheraufruf ist derselbe, den die Foundation-Route macht. Was hier
-   * anders ist, ist nur der Kanal, über den er erreicht wird.
-   */
-  function recordReaderCustodyReaderGrantLifecycle(
-    body: unknown,
-  ): FoundationOperationResult {
-    const result = readerCustody.recordReaderGrantLifecycle(
-      body as PicoReaderCustodyReaderGrantLifecycleRecord,
-    );
-    if (!result.ok) {
-      return {
-        statusCode: readerCustodyFailureStatus(result.reason),
-        body: { error: result.reason },
-      };
-    }
-    return {
-      statusCode: result.inserted ? 201 : 200,
-      body: { readerGrant: result.value as unknown as Record<string, unknown> },
-    };
-  }
-
-  /**
-   * ADR 0078 K9, Nutzerentscheidung 13. Der Raum, den man loswerden kann.
-   *
-   * **Die Antwort sagt, was nicht geschehen ist.** K9 verlangt, dass jede
-   * Flaeche das als host-lokal darstellt und die Worte der Host-Custody nicht
-   * borgt; hier gibt es keine Karte und keinen Knopf, also ist die Antwort
-   * selbst die Flaeche. `hostLocal: true` und ein Satz reisen mit, damit die
-   * Einschraenkung nicht von einem Zeichner ergaenzt werden *muss*, der
-   * vielleicht nie gebaut wird.
-   */
-  function discardReaderCustodyDomain(body: unknown): FoundationOperationResult {
-    const result = readerCustody.discardDomain(
-      body as PicoReaderCustodyDomainLifecycleRecord,
-    );
-    if (!result.ok) {
-      return {
-        statusCode: readerCustodyFailureStatus(result.reason),
-        body: { error: result.reason },
-      };
-    }
-    appendServerEvent('memory.reader_custody_discarded', {
-      domainAuthorityId: result.value.domainAuthorityId,
-      privacyDomain: result.value.privacyDomain,
-      reasonCategory: result.value.reasonCategory,
-      discardedItems: result.value.discardedItems,
-      discardedReaderGrants: result.value.discardedReaderGrants,
-      discardedWriterGrants: result.value.discardedWriterGrants,
-      discardedRotations: result.value.discardedRotations,
-    });
-    return {
-      statusCode: 200,
-      body: {
-        discarded: result.value as unknown as Record<string, unknown>,
-        hostLocal: true,
-        note: 'This Home has discarded the copy it was holding. The readers keep '
-          + 'their keys, and anything they or anyone else still hold is untouched - '
-          + 'a Home can only destroy what it holds.',
-      },
-    };
-  }
-
-  function recordReaderCustodyKekRotation(body: unknown): FoundationOperationResult {
-    const result = readerCustody.recordKekRotation(body as PicoReaderCustodyKekRotationRecord);
-    if (!result.ok) {
-      return {
-        statusCode: readerCustodyFailureStatus(result.reason),
-        body: { error: result.reason },
-      };
-    }
-    return {
-      statusCode: result.inserted ? 201 : 200,
-      body: { rotation: result.value as unknown as Record<string, unknown> },
-    };
-  }
+  const readerCustodyOperations = createReaderCustodyOperations({ readerCustody, appendServerEvent });
+  const {
+    recordReaderCustodyWriterGrant,
+    recordReaderCustodyDomain,
+    recordReaderCustodyReaderGrant,
+    recordReaderCustodyReaderGrantLifecycle,
+    discardReaderCustodyDomain,
+    recordReaderCustodyKekRotation,
+  } = readerCustodyOperations;
 
   async function executeHomeAuthoritySubmit(
     args: Record<string, unknown>,
@@ -7563,116 +7379,7 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
     });
   });
 
-  app.post('/api/home/reader-custody/domains', async (request, reply) => {
-    const result = recordReaderCustodyDomain(request.body ?? {});
-    return sendNoStore(reply.code(result.statusCode), result.body);
-  });
-
-  app.get('/api/home/reader-custody/domains', async (_request, reply) => {
-    return sendNoStore(reply, { domains: readerCustody.domains() });
-  });
-
-  app.post('/api/home/reader-custody/reader-grants', async (request, reply) => {
-    const result = await recordReaderCustodyReaderGrant(request.body ?? {});
-    return sendNoStore(reply.code(result.statusCode), result.body);
-  });
-
-  app.get('/api/home/reader-custody/reader-grants', async (_request, reply) => {
-    return sendNoStore(reply, { readerGrants: readerCustody.readerGrants() });
-  });
-
-  app.post(
-    '/api/home/reader-custody/reader-grant-lifecycle',
-    async (request, reply) => {
-      const result = readerCustody.recordReaderGrantLifecycle(
-        (request.body ?? {}) as PicoReaderCustodyReaderGrantLifecycleRecord,
-      );
-      if (!result.ok) {
-        return sendNoStore(
-          reply.code(readerCustodyFailureStatus(result.reason)),
-          { error: result.reason },
-        );
-      }
-      return sendNoStore(reply.code(result.inserted ? 201 : 200), {
-        readerGrant: result.value,
-      });
-    },
-  );
-
-  app.post('/api/home/reader-custody/writer-grants', async (request, reply) => {
-    const result = readerCustody.recordWriterGrant(
-      (request.body ?? {}) as PicoReaderCustodyWriterGrantRecord,
-    );
-    if (!result.ok) {
-      return sendNoStore(reply.code(readerCustodyFailureStatus(result.reason)), {
-        error: result.reason,
-      });
-    }
-    return sendNoStore(reply.code(result.inserted ? 201 : 200), {
-      writerGrant: result.value,
-    });
-  });
-
-  app.get('/api/home/reader-custody/writer-grants', async (_request, reply) => {
-    return sendNoStore(reply, { writerGrants: readerCustody.writerGrants() });
-  });
-
-  app.post(
-    '/api/home/reader-custody/writer-grant-lifecycle',
-    async (request, reply) => {
-      const result = readerCustody.recordWriterGrantLifecycle(
-        (request.body ?? {}) as PicoReaderCustodyWriterGrantLifecycleRecord,
-      );
-      if (!result.ok) {
-        return sendNoStore(
-          reply.code(readerCustodyFailureStatus(result.reason)),
-          { error: result.reason },
-        );
-      }
-      return sendNoStore(reply.code(result.inserted ? 201 : 200), {
-        writerGrant: result.value,
-      });
-    },
-  );
-
-  app.post('/api/home/reader-custody/kek-rotations', async (request, reply) => {
-    const result = recordReaderCustodyKekRotation(request.body ?? {});
-    return sendNoStore(reply.code(result.statusCode), result.body);
-  });
-
-  app.get('/api/home/reader-custody/kek-rotations', async (request, reply) => {
-    const query = request.query as { domainAuthorityId?: unknown };
-    const domainAuthorityId = typeof query.domainAuthorityId === 'string'
-      ? query.domainAuthorityId
-      : undefined;
-    return sendNoStore(reply, {
-      rotations: readerCustody.kekRotations(domainAuthorityId),
-    });
-  });
-
-  app.post('/api/home/reader-custody/items', async (request, reply) => {
-    const result = readerCustody.recordItem(
-      (request.body ?? {}) as PicoReaderCustodyItemRecord,
-    );
-    if (!result.ok) {
-      return sendNoStore(reply.code(readerCustodyFailureStatus(result.reason)), {
-        error: result.reason,
-      });
-    }
-    return sendNoStore(reply.code(result.inserted ? 201 : 200), {
-      item: result.value,
-    });
-  });
-
-  app.get('/api/home/reader-custody/items', async (request, reply) => {
-    const query = request.query as { domainAuthorityId?: unknown };
-    const domainAuthorityId = typeof query.domainAuthorityId === 'string'
-      ? query.domainAuthorityId
-      : undefined;
-    return sendNoStore(reply, {
-      items: readerCustody.items(domainAuthorityId),
-    });
-  });
+  registerReaderCustodyRoutes(app, { readerCustody, operations: readerCustodyOperations });
 
   app.post('/api/auth/identity-challenges', async (_request, reply) => {
     const foundingRecord = store.picoHomeFoundingRecord();
@@ -7759,198 +7466,17 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
     });
   });
 
-  app.post('/api/auth/bootstrap', async (request, reply) => {
-    const body = (request.body ?? {}) as { bootstrapCode?: unknown; passphrase?: unknown };
-    const homeBinding = currentOperatorHomeBinding();
-
-    if (store.picoHomeFoundingRecord() !== undefined && homeBinding === undefined) {
-      return sendNoStore(reply.code(409), {
-        error: 'Pico Home founding or host-key custody is unavailable; operator bootstrap cannot bind safely.',
-      });
-    }
-
-    // Consume the code first: a wrong code must not reach the KDF at all.
-    if (!bootstrapCode.consume(body.bootstrapCode)) {
-      return reply.code(401).send({ error: 'Bootstrap code is invalid.' });
-    }
-
-    try {
-      await operators.create(body.passphrase as string, homeBinding);
-    } catch (error) {
-      // The code is spent either way; a failed attempt must not leave a usable
-      // one behind. Re-mint so a legitimate operator can retry from the log —
-      // including when the failure was an overload, which used to return early
-      // and burn the code against this very rule.
-      const code = bootstrapCode.mint();
-      app.log.warn({ operatorBootstrapCode: code }, 'Operator bootstrap failed; a new bootstrap code was minted.');
-
-      if (error instanceof OperatorOverloadedError) {
-        return reply.code(503).send({ error: 'Too many credential operations in flight.' });
-      }
-
-      /**
-       * Befund B110: nur ein Satz, der fuer eine Person geschrieben wurde.
-       *
-       * Vorher ging hier `error.message` hinaus, welcher auch immer - eine
-       * Bibliotheksmeldung oder ein `TypeError` an einen Anrufer, der diese
-       * Route mit einem Bootstrap-Code und ohne Sitzung erreicht.
-       */
-      return reply.code(400).send({
-        error: error instanceof OperatorRequestError
-          ? error.message
-          : 'That was not accepted.',
-      });
-    }
-
-    appendServerEvent('auth.operator_bootstrapped', {});
-    app.log.warn('Foundation operator bootstrapped.');
-
-    const session = sessions.issue(currentOperatorPrincipal());
-
-    return reply
-      .code(201)
-      .header('Cache-Control', 'no-store')
-      .send({ session: session.value, expiresAt: new Date(session.expiresAtMs).toISOString() });
-  });
-
-  app.post('/api/auth/session', async (request, reply) => {
-    const body = (request.body ?? {}) as { passphrase?: unknown };
-
-    // Before the KDF, so a throttled attempt costs no memory-hard work either.
-    const throttle = loginThrottle.check();
-    if (!throttle.allowed) {
-      request.log.warn({ retryAfterSeconds: throttle.retryAfterSeconds }, 'Foundation operator login is throttled.');
-
-      return reply
-        .code(429)
-        .header('Retry-After', String(throttle.retryAfterSeconds))
-        .header('Cache-Control', 'no-store')
-        .send({ error: 'Too many failed login attempts. Try again shortly.' });
-    }
-
-    let verified: boolean;
-
-    try {
-      verified = await operators.verify(body.passphrase as string);
-    } catch (error) {
-      if (error instanceof OperatorOverloadedError) {
-        return reply.code(503).send({ error: 'Too many credential operations in flight.' });
-      }
-
-      throw error;
-    }
-
-    if (!verified) {
-      loginThrottle.recordFailure();
-
-      // Uniform failure: a wrong passphrase and an absent operator must not be
-      // distinguishable. Failed logins stay in operational logging and never
-      // reach the append-only log (ADR 0075 A9).
-      request.log.warn('Foundation operator login failed.');
-
-      return unauthorized(reply, 'Foundation operator credentials are invalid.');
-    }
-
-    const principal = currentOperatorPrincipal();
-    if (!operatorPrincipalIsCurrent(principal)) {
-      loginThrottle.recordFailure();
-      request.log.error(
-        {
-          operatorHomeBinding: principal.homeBinding ?? null,
-          currentHomeBinding: currentOperatorHomeBinding() ?? null,
-        },
-        'Foundation operator login refused because its Home binding is stale.',
-      );
-      return unauthorized(reply, 'Foundation operator credentials are invalid.');
-    }
-
-    loginThrottle.recordSuccess();
-    const session = sessions.issue(principal);
-
-    return reply
-      .code(201)
-      .header('Cache-Control', 'no-store')
-      .send({ session: session.value, expiresAt: new Date(session.expiresAtMs).toISOString() });
-  });
-
-  app.get('/api/auth/session', async (request, reply) => {
-    // The onRequest hook already validated and extended the session.
-    const touched = sessions.touch(readBearerCredential(request.headers.authorization));
-
-    if (touched === undefined) {
-      return unauthorized(reply, 'Authenticated Foundation session is required.');
-    }
-
-    return sendNoStore(reply, {
-      expiresAt: new Date(touched.expiresAtMs).toISOString(),
-      principal: touched.principal,
-    });
-  });
-
-  app.delete('/api/auth/session', async (request, reply) => {
-    const credential = readBearerCredential(request.headers.authorization);
-    const sessionDigest = sessions.digestOf(credential);
-
-    sessions.revoke(credential);
-
-    if (sessionDigest !== undefined) {
-      purgeSessionRealtimeTickets(realtimeTickets, sessionDigest);
-      terminateSessionSockets(sessionDigest);
-    }
-
-    return reply.code(204).send();
-  });
-
-  app.delete('/api/auth/sessions', async (_request, reply) => {
-    const revokedSessions = sessions.revokeAll();
-    purgeAllSessionRealtimeTickets(realtimeTickets);
-    terminateAllSessionSockets();
-
-    if (revokedSessions > 0) {
-      appendServerEvent('auth.sessions_revoked', { revokedSessions });
-    }
-
-    return sendNoStore(reply, { revokedSessions });
-  });
-
-  app.put('/api/auth/credential', async (request, reply) => {
-    const body = (request.body ?? {}) as { currentPassphrase?: unknown; passphrase?: unknown };
-
-    let changed: boolean;
-
-    try {
-      changed = await operators.changePassphrase(body.currentPassphrase as string, body.passphrase as string);
-    } catch (error) {
-      if (error instanceof OperatorOverloadedError) {
-        return reply.code(503).send({ error: 'Too many credential operations in flight.' });
-      }
-
-      // Befund B110, wie oben: der kuratierte Satz oder gar keiner.
-      return reply.code(400).send({
-        error: error instanceof OperatorRequestError
-          ? error.message
-          : 'That was not accepted.',
-      });
-    }
-
-    if (!changed) {
-      // A live session is not enough: the current passphrase is required so a
-      // stolen session cannot lock the real operator out (ADR 0076).
-      return unauthorized(reply, 'Current operator passphrase is invalid.');
-    }
-
-    appendServerEvent('auth.credential_changed', {});
-
-    // Replacing the credential ends every session, including this one.
-    const revokedSessions = sessions.revokeAll();
-    purgeAllSessionRealtimeTickets(realtimeTickets);
-    terminateAllSessionSockets();
-
-    if (revokedSessions > 0) {
-      appendServerEvent('auth.sessions_revoked', { revokedSessions });
-    }
-
-    return sendNoStore(reply, { revokedSessions });
+  registerOperatorRoutes(app, {
+    store,
+    operators,
+    operatorAuthority,
+    bootstrapCode,
+    loginThrottle,
+    sessions,
+    realtimeTickets,
+    terminateSessionSockets,
+    terminateAllSessionSockets,
+    appendServerEvent,
   });
 
   /**
@@ -8834,12 +8360,6 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
   return app;
 }
 
-function sendNoStore<TPayload>(reply: FastifyReply, payload: TPayload): FastifyReply {
-  return reply
-    .header('Cache-Control', 'no-store')
-    .send(payload);
-}
-
 /**
  * A credential the host cannot verify is not a server fault: 409 says "this
  * Home cannot accept that", 401 says the signature does not hold, 400 says the
@@ -8885,18 +8405,6 @@ function shareEnvelopeFailureStatus(reason: string): number {
     return 400;
   }
   if (reason === 'freshness_unavailable' || reason === 'envelope_issuance_unavailable') {
-    return 503;
-  }
-  return 409;
-}
-
-function readerCustodyFailureStatus(
-  reason: ReaderCustodyFailureReason,
-): number {
-  if (reason === 'invalid_record' || reason === 'wrong_home') {
-    return 400;
-  }
-  if (reason === 'freshness_unavailable') {
     return 503;
   }
   return 409;
@@ -9004,14 +8512,6 @@ function encodeMemoryContentCursor(cursor: MemoryContentCursor): string {
 
 function isMemoryContentCursor(value: unknown): value is MemoryContentCursor {
   return isRecord(value) && typeof value.createdAt === 'string' && typeof value.memoryItemId === 'string';
-}
-
-function unauthorized(reply: FastifyReply, error: string): FastifyReply {
-  return reply
-    .code(401)
-    .header('WWW-Authenticate', 'Bearer realm="Pico Foundation"')
-    .header('Cache-Control', 'no-store')
-    .send({ error });
 }
 
 function isEventCursor(value: unknown): value is EventCursor {

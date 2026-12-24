@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { arguedRoutes } from './argued-routes.mjs';
-import { picoRegisteredRoutes } from './registered-routes.mjs';
+import { picoRegisteredRoutes, picoRouteSourcePaths } from './registered-routes.mjs';
 import {
   picoLinkOperationsPath,
   readPicoLinkDirectOperations,
@@ -363,6 +363,13 @@ for (const probe of probes) {
  * capability nobody has.
  */
 
+/**
+ * A file that serves a route is not evidence that somebody calls it. Until
+ * 2026-12-24 that was `app.ts` alone; since routes also live in modules beside
+ * it, the reader says which ones (finding B290).
+ */
+const routeSourceFiles = new Set(picoRouteSourcePaths.map((path_) => join(repoRoot, path_)));
+
 const routeCallerFiles = [];
 const collectRouteCallers = (directory) => {
   for (const entry of readdirSync(directory)) {
@@ -375,7 +382,7 @@ const collectRouteCallers = (directory) => {
       collectRouteCallers(path_);
     } else if (/\.(ts|mjs|html|js)$/u.test(path_)
       && !/\.test\.(ts|mjs)$/u.test(path_)
-      && path_ !== join(repoRoot, appPath)) {
+      && !routeSourceFiles.has(path_)) {
       routeCallerFiles.push(path_);
     }
   }
