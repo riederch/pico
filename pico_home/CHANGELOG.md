@@ -6,8 +6,12 @@
 ghcr.io/riederch/pico/home:0.3.2
 ```
 
-No change to the Home itself since `0.3.1`. The release check for the Relay
-image failed on one in 64 of the one-time codes it draws, so `0.3.1` was
+**A dependency fix for the Home:** a peer that floods the live connection with
+pings can no longer exhaust the Home's memory (`ws` 8.23.4,
+GHSA-37g9-w4hg-h9qr). Fastify and its URL parser moved to their patched
+versions as well. Nothing changes in how you configure or use it.
+
+The release check for the Relay image failed on one in 64 of the one-time codes it draws, so `0.3.1` was
 published without a Relay. This release carries the same number for both.
 
 ## 0.3.1

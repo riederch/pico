@@ -1049,6 +1049,20 @@ einem Kommentar mit dem privaten Repositorium, und der Kommentar überlebte den
 Grund. `release` weist sie jetzt neben dem Debian-Paket nach; gelaufen ist das
 noch nicht, es braucht einen Tag.
 
+**B288 — zwei rote CI-Schritte, die lokal niemand fuhr (2026-12-24).** Das
+Release-Gate war dreimal grün, und der nächste Push wäre trotzdem gefallen:
+`pnpm audit` und `progress:walk` stehen in der CI *neben* der Kette, und ich
+hatte sie nicht mitgefahren. Das Audit nannte `ws` 8.21.0 mit einer hohen
+Meldung (Speicher erschöpfbar über unbegrenzte Pong-Antworten), der
+Zahlenabgleich vier neue Testfälle aus B285, die `progress.md` nicht kannte.
+
+Behoben wie B63, durch Neuauflösen in den erklärten Bereichen: `ws` 8.23.4,
+Fastify 5.12.10, `fast-uri` 3.1.9 und 4.2.4, `semver` 7.8.6. **Dabei ein
+falsches Grün:** solange `ws` in der Sperrdatei ganz fehlte, meldete das Audit
+„No known vulnerabilities found". Es prüft, was dort steht; was fehlt, kann es
+nicht beanstanden. Belegt ist die Behebung deshalb erst durch die Fassung, die
+das Home wirklich lädt.
+
 **B285 — vier Aufträge veröffentlichten jeder für sich (2026-12-24).** Home,
 Relay, APK und Debian-Paket gingen hinaus, sobald ihr eigener Auftrag grün
 war. Fiel einer, waren die anderen schon draußen, und weil eine Version nie

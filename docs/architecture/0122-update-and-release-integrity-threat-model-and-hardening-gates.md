@@ -252,6 +252,13 @@ so loudly.
   past tense - and the thing that catches the next one is this step, which
   reads the world at build time, not a version written down here.
 
+  **The third time it was `ws`** (2026-12-24, finding B288): one high
+  advisory against the library under the Home's live connection, and
+  fourteen lower ones. Same remedy, no override and no ignore entry. One trap
+  on the way: with `ws` cut out of the lockfile and its parent left in, the
+  audit reported no vulnerability, because it cannot name a package that is
+  not listed. Only the frozen install refused that lockfile.
+
   Install scripts stay enabled and the exception is recorded in the
   workflow: `better-sqlite3` is a native module whose build runs during
   install, so disabling script execution would not harden this build, it
