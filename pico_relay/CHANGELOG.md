@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2
+
+```text
+ghcr.io/riederch/pico/relay:0.3.2
+```
+
+There is no Relay image `0.3.1`: the release check failed on a one-time code
+that happened to start with `-`, and nothing was published. The check is fixed;
+the Relay itself behaves as in `0.3.0`, whose changes are listed below.
+
 ## 0.3.1
 
 ```text

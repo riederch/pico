@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2
+
+```text
+ghcr.io/riederch/pico/home:0.3.2
+```
+
+No change to the Home itself since `0.3.1`. The release check for the Relay
+image failed on one in 64 of the one-time codes it draws, so `0.3.1` was
+published without a Relay. This release carries the same number for both.
+
 ## 0.3.1
 
 ```text

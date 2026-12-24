@@ -103,7 +103,7 @@ Pico is in the foundation phase.
 Current version:
 
 ```text
-0.3.1
+0.3.2
 ```
 
 Three things are built and shipped as separate deliverables:

@@ -73,7 +73,7 @@ Foundation phase.
 Current version:
 
 ```text
-0.3.1
+0.3.2
 ```
 
 **Not production-ready.** No relay has run outside a test and a CI smoke
