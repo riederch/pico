@@ -2,6 +2,11 @@
 
 ## Status
 
+Status note, 2026-12-24: **Der Release-Weg der App ist gelaufen.** `0.3.1` und
+`0.3.2` tragen eine signierte APK, beide mit demselben Zertifikat; die von
+`0.3.2` besteht als erste `gh attestation verify`. Die Notiz darunter
+beschreibt den Stand davor.
+
 Status note, 2026-10-01 (spaeter): **Der CI-Weg traegt.** Nach B283 - der Bau
 hatte sich seine Werkzeuge selbst ausgesucht und auf dem Runner Build-Tools 37
 und eine Beta-Plattform gefunden - ist `android_package` auf dem GitHub-Runner

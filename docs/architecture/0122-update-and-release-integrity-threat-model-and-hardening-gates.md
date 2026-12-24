@@ -299,7 +299,7 @@ so loudly.
   `gh attestation verify --repo riederch/pico` accepts `home:0.3.1`,
   `relay:0.3.0` and the `0.3.1` Debian package, each naming the workflow and
   the tag that built it. The Android app of `0.3.1` had none; the `release`
-  job attests it beside the Debian package from the next tag on. The
+  job attests it beside the Debian package since `0.3.2`. The
   paragraphs below describe the private repository, and the workflow keeps
   that branch: made private again, it would skip and say so.
 
