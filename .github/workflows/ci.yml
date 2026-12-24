@@ -775,6 +775,10 @@ jobs:
           # RO7. The administration port is on loopback, so the claim is made
           # from inside the container - the shape an operator reaches through a
           # transport they chose, rather than a fourth published port.
+          #
+          # The `--` is load-bearing. The code is base64url, so one in 64
+          # starts with `-`, and without it node reads the code as an option
+          # of its own ("bad option") - which cost v0.3.1 its relay image.
           docker exec pico-relay-smoke node -e "
             fetch('http://127.0.0.1:3202/operator/claim', {
               method: 'POST',
@@ -783,7 +787,7 @@ jobs:
             }).then((r) => r.json()).then((body) => {
               if (typeof body.credential !== 'string') { throw new Error(JSON.stringify(body)); }
             }).catch((error) => { console.error(String(error)); process.exit(1); });
-          " "$claim" || die "the code the log printed did not claim the relay"
+          " -- "$claim" || die "the code the log printed did not claim the relay"
 
           # PK7 on the boot that can say it. A relay nobody has claimed talks
           # about the claim instead, because accounts are not yet what stands

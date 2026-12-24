@@ -1039,6 +1039,23 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B284 — der Rauchtest des Relays fiel bei einem von 64 Codes (2026-12-24).**
+Der Tag-Lauf für `v0.3.1` veröffentlichte Home, APK und Debian-Paket, aber
+kein Relay-Bild; `main` war auf demselben Commit grün. Im Protokoll stand
+`node: bad option: -MXNc…`: der Schritt reichte den Einmalcode als Argument an
+`node -e`, der Code ist base64url, und beginnt er mit `-`, liest `node` ihn als
+eigene Option. Gezählt über 200.000 gezogene Codes: 1,56 %, also 1 von 64.
+
+Behoben mit `--` vor dem Code. Nachgefahren mit dem Schritttext aus der
+`ci.yml` gegen das veröffentlichte Bild `0.3.0`, der Zufall so gestellt, dass
+der Code mit `-` beginnt: vorher derselbe Abbruch, nachher grün. Das Produkt
+war nie betroffen, dort reist der Code als JSON.
+
+**Offen bleibt die Form dahinter:** Home, Relay, APK und Paket veröffentlichen
+je für sich. Fällt eines, sind die anderen schon draußen, und weil eine
+Version nie zweimal veröffentlicht wird, kostet das jedes Mal eine Nummer —
+`0.3.0` ohne Home, `0.3.1` ohne Relay.
+
 **B283 — der erste CI-Lauf baute mit anderen Werkzeugen als der Schreibtisch
 (2026-10-01).** Nach dem Push lief `android_package` auf dem GitHub-Runner:
 der Bau ging durch — SDK, NDK und `javac` tragen dort —, und `check-apk.mjs`
