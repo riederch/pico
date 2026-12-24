@@ -1039,6 +1039,23 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B287 — der Zugang zum Live-Kanal steht für sich (2026-12-24, P8).** Ein
+weiteres Stück aus `app.ts`: Ursprungsprüfung, Kreditiv und Einmalticket des
+WebSocket-Aufstiegs liegen in `realtime-access.ts`, das Lesen des
+`Authorization`-Kopfs in `bearer-credential.ts`, weil HTTP-Fläche und
+Live-Kanal es teilen. Wörtlich umgezogen und Zeile für Zeile gegengezählt:
+verloren ging nur die alte Importzeile. `app.ts` ist 285 Zeilen kürzer.
+
+Neun direkte Tests gehen, was vorher einen ganzen Server brauchte, darunter
+der Deckel von 128 Tickets und eine zurückgestellte Wanduhr. Sechs
+Pflanzungen, sechsmal rot. Der Uhrentest war zuerst aus dem falschen Grund
+rot: Vitest stellt `performance` ohne ausdrückliche Angabe nicht mit.
+
+`query:check` las die Schwärzung des Tickets in `app.ts` und fiel mit dem
+Umzug. Es liest sie jetzt am neuen Ort und hält dazu, dass das
+Anfrageprotokoll sie aufruft — die Lücke, die sein Kopfkommentar bis heute als
+unsichtbar führte. Gepflanzt, rot.
+
 **B286 — der Herkunftsnachweis war da, und sechs Dokumente sagten Nein
 (2026-12-24).** ADR 0122 Y2 galt als unerfüllbar, weil GitHub für ein privates
 Repositorium keine Attestation speichert. Seit das Repositorium öffentlich ist,

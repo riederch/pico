@@ -19,13 +19,11 @@ import { fileURLToPath } from 'node:url';
  * question. The whole shipped tree reads exactly three, and a fourth would
  * arrive without a word.
  *
- * **What it cannot see, measured while planting against it.** It reads the
- * serializer's source for the parameter and the redaction marker, so removing
- * the *call* - `url: request.url` instead of `url: redactTicketQueryValue(...)`
- * - leaves both words standing and this check green. That case belongs to a
- * test (`app.test.ts`, B231), which drives a real Home with a real ticket and
- * looks at what the log actually says. Two nets: this one asks whether a
- * parameter was judged, the test asks whether the judgement is wired up.
+ * **What it sees since B287, and what it leaves to a test.** Until then the
+ * redaction and its call stood in one file, and removing the *call* left both
+ * words standing and this check green. The call is held by name now. What the
+ * log actually says is still the business of a test (`app.test.ts`, B231),
+ * which drives a real Home with a real ticket and reads the line.
  *
  * **This check does not judge secrecy** - it cannot. It makes the judgement
  * exist: every parameter the product reads is listed here with what it is, a
@@ -70,9 +68,18 @@ const judged = [
   },
 ];
 
-/** Where the request log decides what a recorded address says. */
-const serializerPath = join('apps', 'core', 'src', 'app.ts');
+/**
+ * Where a recorded address is cut, and where the request log calls that.
+ *
+ * Two files since B287: the redaction lives with the ticket it hides, the
+ * logger is still wired in `app.ts`. So both halves are held - a redaction
+ * nobody calls hides nothing.
+ */
+const serializerPath = join('apps', 'core', 'src', 'realtime-access.ts');
 const serializer = readFileSync(join(repoRoot, serializerPath), 'utf8');
+const loggerPath = join('apps', 'core', 'src', 'app.ts');
+const loggerRedacts = /\burl: redactTicketQueryValue\(request\.url\)/u
+  .test(readFileSync(join(repoRoot, loggerPath), 'utf8'));
 
 const shipped = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' })
   .split('\n')
@@ -114,6 +121,13 @@ for (const path of shipped) {
 }
 
 const errors = [];
+if (!loggerRedacts) {
+  errors.push(
+    `the request log in ${loggerPath} no longer passes its address through `
+    + '`redactTicketQueryValue`. The function that cuts a ticket out still exists, and nothing '
+    + 'asks it, so the credential goes into the log as it arrived.',
+  );
+}
 if (read.size === 0) {
   errors.push(
     'not one query parameter was found in the whole product. Either nothing reads one any more '
