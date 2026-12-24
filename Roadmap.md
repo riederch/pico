@@ -1039,6 +1039,21 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B289 — der Move-In und die fremden Aussagen stehen für sich (2026-12-24,
+P8).** Das nächste Stück aus `app.ts`, wieder wörtlich. `home-claim.ts` prüft,
+was ein Anspruch auf ein unbewohntes Home mitbringen muss: Umschlag, Bindung an
+genau diese Einrichtung, beide Unterschriften, und den schwebenden Anspruch
+daraus. `signed-statements.ts` liest fremde signierte Aussagen ein und prüft
+nur ihre Form, was sein Kopf ausdrücklich sagt. `request-fields.ts` hält die
+drei Feldfragen, die beide und `app.ts` stellen. In `app.ts` bleiben der
+Zustand der Zeremonie und ihr Ende. Es ist 702 Zeilen kürzer; verloren gingen
+eine Importzeile und ein Kommentar, unter dem keine Funktion mehr stand.
+
+56 direkte Tests, zwanzig Pflanzungen, zwanzigmal rot. Der erste Durchgang der
+Pflanzungen zählte nicht: der Ausgangslauf war selbst rot, und dann ist es jede
+Pflanzung auch. Der Treiber bricht jetzt ab, wenn der Stand davor nicht grün
+ist.
+
 **B287 — der Zugang zum Live-Kanal steht für sich (2026-12-24, P8).** Ein
 weiteres Stück aus `app.ts`: Ursprungsprüfung, Kreditiv und Einmalticket des
 WebSocket-Aufstiegs liegen in `realtime-access.ts`, das Lesen des
