@@ -211,10 +211,10 @@ the image's. What the image owes them is an endpoint, and PK3 is the endpoint.
   appliance image has no mechanism today, and after the format freeze it will
   need one.
 
-- **Provenance still depends on repository visibility.** ADR 0122 Y2 is unmet
-  for user-owned private repositories, and adding two more published
-  artifacts multiplies the number of unattested things rather than changing
-  that. The workflow states the omission per artifact instead of once.
+- **Provenance depends on repository visibility.** GitHub stores attestations
+  for this repository because it is public (ADR 0122 Y2, note of 2026-12-24).
+  Made private again it would not, and the workflow would state the omission
+  per artifact instead of once.
 
 - **The client is Linux amd64 only.** Windows and macOS need platform runners
   and signing certificates issued to a legal person, which is ADR 0111 L3's

@@ -60,11 +60,11 @@ Eigennutzung und den Hosting-Vorbehalt, und oeffentlich ist unumkehrbar. Die
 Sichtbarkeit bleibt deshalb, wie sie ist, bis L3 erledigt ist *und* der
 Entschluss gefallen ist, fremde Nutzer einzuladen.
 
-Damit bleibt auch ADR 0122 Y2 offen: GitHub speichert fuer nutzereigene
-private Repositories keine Build-Attestation. Das ist bewusst getragen, weil
-Provenance erst dann traegt, wenn es einen fremden Konsumenten gibt - denselben
-Moment, den L3 ohnehin absteckt. Der Workflow laesst die Attestation aus und
-nennt die Auslassung; `supply:check` verweigert eine stille.
+**Stand 2026-12-24: das Repository ist oeffentlich** (umgestellt spaetestens am
+2026-11-23, siehe Commit `24338e6b`). Der Absatz darueber beschreibt die
+Entscheidung vom 2026-08-09; ob L3 damit als erledigt gilt, ist hier nicht
+festgehalten und beim Nutzer zu erfragen. ADR 0122 Y2 ist seitdem erfuellt:
+GitHub speichert die Build-Attestation.
 
 Eine Veroeffentlichung waere aus Geheimnissicht unbedenklich: 716 Commits ohne
 Schluesselmaterial, Tokens oder verdaechtige Dateien, geprueft am 2026-08-09,

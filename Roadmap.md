@@ -1039,6 +1039,16 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B286 — der Herkunftsnachweis war da, und sechs Dokumente sagten Nein
+(2026-12-24).** ADR 0122 Y2 galt als unerfüllbar, weil GitHub für ein privates
+Repositorium keine Attestation speichert. Seit das Repositorium öffentlich ist,
+speichert GitHub sie. Gemessen mit `gh attestation verify`: `home:0.3.1`,
+`relay:0.3.0` und das Debian-Paket `0.3.1` bestehen, jedes mit dem Tag, der es
+gebaut hat. Die APK antwortete mit 404: ihr Auftrag begründete das Fehlen in
+einem Kommentar mit dem privaten Repositorium, und der Kommentar überlebte den
+Grund. `release` weist sie jetzt neben dem Debian-Paket nach; gelaufen ist das
+noch nicht, es braucht einen Tag.
+
 **B285 — vier Aufträge veröffentlichten jeder für sich (2026-12-24).** Home,
 Relay, APK und Debian-Paket gingen hinaus, sobald ihr eigener Auftrag grün
 war. Fiel einer, waren die anderen schon draußen, und weil eine Version nie

@@ -959,22 +959,27 @@ jobs:
           PICO_RELEASE_IMAGE=ghcr.io/riederch/pico/relay PICO_RELEASE_DIGEST="$RELAY_DIGEST" \
             node scripts/check-release-monotonic.mjs
 
-      - name: Attest the package's provenance
+      # Both files a person downloads. The APK went out without one until
+      # 2026-12-24 (B286): its signature says who holds the key, not which
+      # commit and run built it.
+      - name: Attest the packages' provenance
         if: github.event.repository.private == false
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
-          subject-path: client-package/*.deb
+          subject-path: |
+            client-package/*.deb
+            android-package/*.apk
 
       - name: Report that package provenance was not attested
         if: github.event.repository.private == true
         run: |
           {
-            echo "### Pico Client build provenance: not attested"
+            echo "### Pico Client and Android build provenance: not attested"
             echo
             echo "GitHub does not store attestations for user-owned private"
-            echo "repositories, so ADR 0122 Y2 is unmet for this package."
-            echo "The checksum published beside it says which bytes were"
-            echo "verified; it does not say who built them."
+            echo "repositories, so ADR 0122 Y2 is unmet for these packages."
+            echo "The checksums published beside them say which bytes were"
+            echo "verified; they do not say who built them."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # `gh` rather than a release action: one fewer third-party action to pin,

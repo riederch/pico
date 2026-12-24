@@ -69,9 +69,13 @@ no repository file - ever sees the key or its password.
   draft release once every artifact is green, never replacing an asset with
   other bytes. The draft is published by hand.
 
-The repository is private, so GitHub stores no provenance attestation for it
-(ADR 0122 Y2 is unmet here exactly as for the `.deb`). The checksum says which
-bytes were checked; it does not say who built them.
+The `release` job also records a build-provenance attestation for the APK
+(ADR 0122 Y2), from the first release after `0.3.1` on. The signature says who
+holds the key; the attestation says which commit and workflow run built it:
+
+```bash
+gh attestation verify pico-android-<version>.apk --repo riederch/pico
+```
 
 ## On the phone
 

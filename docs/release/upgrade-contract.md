@@ -130,8 +130,12 @@ Honest limits, because rollback is where the exclusions bite.
   docker pull ghcr.io/riederch/pico/home@sha256:<digest-from-the-changelog>
   ```
 
-  Once ADR 0122 Y2 attestations exist, a moved tag additionally fails
-  attestation verification from any machine.
+  A tag moved to bytes this repository's workflow did not build additionally
+  fails attestation verification (ADR 0122 Y2), from any machine:
+
+  ```bash
+  gh attestation verify oci://ghcr.io/riederch/pico/home:<version> --repo riederch/pico
+  ```
 - **Database**: only across a migration boundary with a matching backup. An
   older Core must not reinterpret migrations it does not know.
 - **Keys**: `backup_exclude` keeps `/data/keys` and `/data/home-host-keys` out

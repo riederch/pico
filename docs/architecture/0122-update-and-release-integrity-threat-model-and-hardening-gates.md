@@ -4,8 +4,7 @@
 
 Accepted as the update-channel threat model and hardening direction;
 the initiative and its scope were chosen by the user on 2026-08-01.
-Y1, Y4 and Y6 are implemented; Y2 and Y3 are written but unverified until
-a release runs; Y5 is open. This is the highest-priority item of the
+Y1, Y2, Y4 and Y6 are implemented; Y3 is partly implemented; Y5 is open. This is the highest-priority item of the
 security initiative for a stated reason: the update channel is the one
 path that defeats every other boundary at once. ADR 0116 contains
 hostile content, ADR 0117 keeps it from the acting model, ADR 0121
@@ -258,8 +257,7 @@ so loudly.
   install, so disabling script execution would not harden this build, it
   would stop it. The frozen lockfile with per-package integrity hashes
   is what carries the weight instead.
-- **Y2 - Attested provenance per release (written; unverified until a
-  release runs):** the workflow attests the published digest with the
+- **Y2 - Attested provenance per release (implemented):** the workflow attests the published digest with the
   platform's own Sigstore-backed action and pushes the attestation to the
   registry. No Pico-held signing key is created, deliberately: for every
   consumption path that exists today the update authority is already
@@ -290,7 +288,15 @@ so loudly.
       Failed to persist attestation: Feature not available for
       user-owned private repositories.
 
-  **So Y2 is unmet, and not for a reason this repository can fix.** The
+  **Met since the repository became public** (status note, 2026-12-24).
+  `gh attestation verify --repo riederch/pico` accepts `home:0.3.1`,
+  `relay:0.3.0` and the `0.3.1` Debian package, each naming the workflow and
+  the tag that built it. The Android app of `0.3.1` had none; the `release`
+  job attests it beside the Debian package from the next tag on. The
+  paragraphs below describe the private repository, and the workflow keeps
+  that branch: made private again, it would skip and say so.
+
+  **So Y2 was unmet, and not for a reason this repository could fix.** The
   attestation is built and signed; GitHub declines to store it because
   this repository is private and owned by a person rather than an
   organisation. Nothing in the workflow, the permissions or the pinning
@@ -323,8 +329,8 @@ so loudly.
   copied by hand from a terminal.
 
   What is missing is the verifying half: no deployment path checks the
-  attestation before running the image, and it cannot until Y2 has
-  produced one.
+  attestation before running the image. Y2 now produces one, so a person can
+  check by hand; `upgrade-contract.md` has the command.
 - **Y4 - No re-tag, no silent downgrade (implemented):**
   `scripts/check-release-monotonic.mjs` runs before the build, because a
   refusal is only useful while nothing has been pushed. It refuses a
