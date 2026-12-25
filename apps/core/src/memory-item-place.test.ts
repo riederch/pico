@@ -155,6 +155,52 @@ describe('ADR 0070 with SR3 - deleting takes the place with it (B251)', () => {
     // Und ein Setzen danach greift auch nicht mehr - beide Seiten derselben Regel.
     expect(store.setPicoMemoryItemPlace({ memoryItemId: 'mem_a', place })).toBe(false);
   });
+
+  it('leaves nothing behind when a policy expires the item, no less than when a person deletes it', () => {
+    /**
+     * Befund B294. Der Aufbewahrungslauf und die Wiederdurchsetzung nach einem
+     * Restore loeschen ueber `enforceTombstone`, und das war ein zweites
+     * Loeschen neben dem ersten: es nullte `content` und liess Ort und
+     * Herkunft in der Zeile. Der Leser oben verdeckt es, darum wird hier die
+     * Zeile gefragt und nicht der Leser.
+     */
+    const { store } = openStore('expired');
+    const rowOf = (memoryItemId: string) => (store as unknown as {
+      db: { prepare(query: string): { get(...args: unknown[]): unknown } };
+    }).db
+      .prepare(`
+        SELECT latitude_deg, longitude_deg, accuracy_m, content, source_ref
+        FROM memory_item WHERE memory_item_id = ?
+      `)
+      .get(memoryItemId);
+    for (const memoryItemId of ['mem_deleted', 'mem_expired']) {
+      createItem(store, memoryItemId);
+      store.setPicoMemoryItemPlace({ memoryItemId, place });
+      (store as unknown as {
+        db: { prepare(query: string): { run(...args: unknown[]): unknown } };
+      }).db.prepare('UPDATE memory_item SET source_ref = ? WHERE memory_item_id = ?')
+        .run('what somebody read', memoryItemId);
+    }
+    store.memory().deleteInDomain('mem_deleted', 'domain-private');
+    expect(store.memory().enforceTombstone('mem_expired', 'domain-private')).toBe('tombstoned');
+
+    expect(rowOf('mem_expired')).toEqual({
+      latitude_deg: null, longitude_deg: null, accuracy_m: null, content: null, source_ref: null,
+    });
+    expect(rowOf('mem_expired')).toEqual(rowOf('mem_deleted'));
+  });
+
+  it.each(['deleteInDomain', 'enforceTombstone'] as const)('takes the item\'s own key with it: %s', (way) => {
+    const { store } = openStore('envelope', { encrypted: true });
+    createItem(store, 'mem_a', { encrypted: true });
+    createItem(store, 'mem_b', { encrypted: true });
+    store.memory()[way]('mem_a', 'domain-private');
+    // Only its own: the neighbour in the same domain stays readable.
+    expect((store as unknown as {
+      db: { prepare(query: string): { all(): unknown[] } };
+    }).db.prepare('SELECT memory_item_id FROM memory_key_envelope').all()).toEqual([{ memory_item_id: 'mem_b' }]);
+    expect(store.memory().getInDomain('mem_b', 'domain-private')?.content).toBe('parked mem_b');
+  });
 });
 
 describe('ADR 0129 SR3 the column is generic and attaches to an item', () => {

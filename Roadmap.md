@@ -1039,6 +1039,28 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B294 — was eine Regel löscht, verlor den Ort nicht (2026-12-25).** B251 hat
+das Löschen durch eine Person repariert: der Ort geht mit dem Inhalt, seit
+Entscheidung 20 auch die Herkunft. Daneben stand ein zweites Löschen.
+`enforceTombstone`, der Weg des Aufbewahrungslaufs und der Wiederdurchsetzung
+nach einem Restore, leerte nur `content`. Ein abgelaufener Parkort verlor also
+seinen Text und behielt seine Koordinaten in der Datei. Die Leser verdeckten
+es: sie antworten nur für aktive Stücke, darum fragt der neue Test die Zeile.
+Beide Wege schreiben jetzt über eine Stelle (`removeContent`).
+
+**Das Tor dafür gab es, und es war grün.** `forget:check` las je Tabelle genau
+eine Methode und fragte nie, ob es die einzige ist. Es vergleicht jetzt jede
+Anweisung, die Inhalt leert, und meldet den alten Stand mit den vier Spalten.
+Die Rückruf-Warteschlange hat ebenfalls zwei Wege; sie leeren dasselbe.
+`store:check` verlor umgekehrt beide Löschmethoden aus der Zählung, sobald sie
+über eine private schrieben. Es folgt solchen Aufrufen jetzt und sah damit eine
+Schreibmethode zum ersten Mal: `recordDomainCustodyClass`, ohne
+Produktaufrufer, mit Grund eingetragen.
+
+Zeilen, die vor dieser Änderung abgelaufen sind, bleiben, wie sie sind; das
+Projekt migriert in dieser Phase nicht. Gefunden, weil ein Test zu B293 die
+beiden Löschwege verwechselte.
+
 **B292 — die Zeremonie des Move-In hält ihren Zustand selbst (2026-12-25,
 P8).** Seit B289 prüft `home-claim.ts`, was ein Anspruch mitbringt; sein
 Zustand lag weiter offen in `buildApp`. `home-claim-ceremony.ts` hält jetzt den

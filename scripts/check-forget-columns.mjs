@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,7 @@ const tables = [
     table: 'memory_item',
     shape: 'clears',
     source: join('apps', 'core', 'src', 'memory-store.ts'),
-    method: 'deleteInDomain',
+    method: 'removeContent',
   },
   {
     table: 'pico_model_job_queue',
@@ -149,6 +149,16 @@ function columnsOf(table) {
   return [...new Set(found)];
 }
 
+/** Die Spalten, an denen man ein Vergessen erkennt: wer eine leert, vergisst. */
+const contentColumns = new Map([
+  ['memory_item', ['content']],
+  ['pico_model_job_queue', ['job_json', 'result_json', 'recall_context_json']],
+]);
+
+function clearedIn(text) {
+  return new Set([...text.matchAll(/([a-z_]+)\s*=\s*(?:NULL|'\{\}'|'')/gu)].map(([, column]) => column));
+}
+
 /**
  * Was eine Methode mit einer Tabelle tut: welche Spalten sie **leert**, und ob
  * sie die Zeile ganz entfernt.
@@ -176,15 +186,44 @@ function forgetPathOf(entry) {
   if (text === undefined) {
     return undefined;
   }
-  const cleared = new Set();
-  for (const [, column] of text.matchAll(/([a-z_]+)\s*=\s*(?:NULL|'\{\}'|'')/gu)) {
-    cleared.add(column);
-  }
   return {
-    cleared,
+    cleared: clearedIn(text),
     deletes: new RegExp(`DELETE FROM ${entry.table}\\b`, 'u').test(text),
     updates: new RegExp(`UPDATE ${entry.table}\\b`, 'u').test(text),
   };
+}
+
+/**
+ * Jede Anweisung im Kern, die in dieser Tabelle Inhalt leert - nicht nur die
+ * eine, die oben benannt ist.
+ *
+ * **Befund B294 (2026-12-25).** Diese Pruefung las genau eine Methode je
+ * Tabelle. Daneben stand ein zweites Loeschen, das des Aufbewahrungslaufs, und
+ * leerte nur `content`: B251 noch einmal, drei Monate lang, unter einem gruenen
+ * Tor mit demselben Namen. Ein Vergessenspfad zu benennen beantwortet nicht, ob
+ * es der einzige ist.
+ */
+function clearingStatements(table) {
+  const directory = join('apps', 'core', 'src');
+  const found = [];
+  for (const name of readdirSync(join(repoRoot, directory))) {
+    if (!name.endsWith('.ts') || name.endsWith('.test.ts') || name === 'migrations.ts') continue;
+    const text = readFileSync(join(repoRoot, directory, name), 'utf8');
+    for (const match of text.matchAll(new RegExp(`UPDATE ${table}\\s+SET([^\`]*?)(?:WHERE|\`)`, 'gu'))) {
+      const cleared = clearedIn(match[1]);
+      if (contentColumns.get(table).some((column) => cleared.has(column))) {
+        found.push({
+          source: `apps/core/src/${name}`,
+          line: text.slice(0, match.index).split('\n').length,
+          cleared,
+        });
+      }
+    }
+  }
+  if (found.length === 0) {
+    errors.push(`No statement clears \`${table}\`, so its forget paths were compared against nothing (B166).`);
+  }
+  return found;
 }
 
 let columnsChecked = 0;
@@ -254,6 +293,16 @@ for (const entry of tables) {
         + 'whether a person forgetting this meant to keep that value, and why. This is the '
         + 'check ADR 0129 SR3 would have needed when it added three place columns and '
         + 'nobody asked the delete path (B251).',
+      );
+    }
+  }
+  for (const statement of clearingStatements(entry.table)) {
+    const missed = [...path.cleared].filter((column) => !statement.cleared.has(column));
+    if (missed.length > 0) {
+      errors.push(
+        `${statement.source}:${statement.line}: a second way of forgetting a \`${entry.table}\` row `
+        + `leaves ${missed.map((column) => `\`${column}\``).join(', ')} standing, which `
+        + `\`${entry.method}\` clears. Whoever forgets, the same things go (B294).`,
       );
     }
   }

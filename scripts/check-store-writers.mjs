@@ -95,6 +95,16 @@ const withoutAProductCaller = [
     + 'verschoben und ist kleiner geworden: nicht mehr „es gibt keine '
     + 'Messungen", sondern „es gibt sie und niemand liest sie aus".',
   ],
+  [
+    'recordDomainCustodyClass',
+    'ADR 0078 K1. Sichtbar erst seit B294, weil sie ueber eine private Methode '
+    + 'schreibt. Im Produkt legt genau eine Stelle eine Domaene auf '
+    + '`reader_custody` fest: `reader-custody.ts`, in derselben Transaktion wie '
+    + 'die unterschriebene Registrierung, die es rechtfertigt; `host_custody` '
+    + 'entsteht beim ersten Stueck. Ein Produktaufrufer hier setzte die Klasse '
+    + 'ohne diese Unterschrift. Was bleibt, sind die Tests, die eine solche '
+    + 'Domaene brauchen und die stille Aenderung pruefen.',
+  ],
 ];
 
 const errors = [];
@@ -216,21 +226,49 @@ const methodBody = (source, from) => {
   return source.slice(opens);
 };
 
-/** Public methods whose body changes what is stored. */
+/**
+ * Public methods that change what is stored, themselves or through a private
+ * method of the same class.
+ *
+ * **The second half since finding B294.** Two deletions that each held their
+ * own UPDATE were joined into one private writer, and both left this count
+ * without a word: a public method that writes one call further down had an
+ * innocent body. A dead writer in that shape would never have been reported,
+ * which is the 2026-08-25 defect above with a call where the line break was.
+ */
 const writers = [];
 for (const file of storeFiles) {
   const source = text.get(file);
   const lines = source.split('\n');
+  const methods = [];
   let offset = 0;
   for (let index = 0; index < lines.length; index += 1) {
-    const declared = /^ {2}public\s+([a-zA-Z][a-zA-Z0-9]*)\s*[(<]/u.exec(lines[index]);
-    if (declared !== null && declared[1] !== 'constructor') {
-      const body = methodBody(source, offset + lines[index].indexOf('('));
-      if (/\b(?:INSERT|UPDATE|DELETE)\b/iu.test(body)) {
-        writers.push({ file, name: declared[1] });
-      }
+    const declared = /^ {2}(public|private)\s+(?:static\s+)?(?:async\s+)?([a-zA-Z][a-zA-Z0-9]*)\s*[(<]/u.exec(lines[index]);
+    if (declared !== null && declared[2] !== 'constructor') {
+      methods.push({
+        visibility: declared[1],
+        name: declared[2],
+        body: methodBody(source, offset + lines[index].indexOf('(')),
+      });
     }
     offset += lines[index].length + 1;
+  }
+  const writing = new Set(methods.filter(({ body }) => /\b(?:INSERT|UPDATE|DELETE)\b/iu.test(body)));
+  for (let grown = true; grown;) {
+    grown = false;
+    const throughThis = [...writing].filter(({ visibility }) => visibility === 'private')
+      .map(({ name }) => new RegExp(`\\bthis\\.${name}\\s*\\(`, 'u'));
+    for (const method of methods) {
+      if (!writing.has(method) && throughThis.some((call) => call.test(method.body))) {
+        writing.add(method);
+        grown = true;
+      }
+    }
+  }
+  for (const { visibility, name } of writing) {
+    if (visibility === 'public') {
+      writers.push({ file, name });
+    }
   }
 }
 

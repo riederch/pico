@@ -559,45 +559,7 @@ export class MemoryStore {
       return 'already_deleted';
     }
 
-    /**
-     * ADR 0070 with ADR 0129 SR3, finding B251. The place goes with the
-     * content.
-     *
-     * SR3 says a place is "governed by the paths that already govern a memory
-     * item". This was the path that did not: deleting cleared `content` and
-     * left the coordinates standing - readable through
-     * `picoMemoryItemPlace`, not only present in the file. A person who
-     * deletes what they wrote down does not mean "keep where I was".
-     *
-     * `secure_delete` (finding B245) takes the bytes out of the page on this
-     * write, so the coordinates leave the file rather than only the answer.
-     *
-     * **`source_ref` geht mit** (Nutzerentscheidung 20 vom 2026-09-22). Eine
-     * Herkunftsreferenz sagt, woher etwas kam, und das kann verraten, was
-     * jemand gelesen hat - sie ist naeher am Inhalt als an der Gestalt. Heute
-     * schreibt sie kein Produktweg; das Leeren kostet also nichts und bindet
-     * den, der sie spaeter fuellt.
-     *
-     * **`kept_memory_item_id` bleibt**, und zwar gemessen: es ist der
-     * Nachschlageschluessel von `home.memory.forget`, das damit die Domaene
-     * des Stuecks findet und sonst mit `not_kept_by_you` abweist. Wer den
-     * Rueckruf vergisst, koennte danach sein Erinnerungsstueck nicht mehr
-     * vergessen - die eine Loeschung naehme der Person die andere weg.
-     */
-    this.db
-      .prepare(`
-        UPDATE memory_item
-        SET content = NULL,
-            source_ref = NULL,
-            latitude_deg = NULL,
-            longitude_deg = NULL,
-            accuracy_m = NULL,
-            deletion_state = 'deleted',
-            updated_at = ?
-        WHERE memory_item_id = ? AND privacy_domain = ?
-      `)
-      .run(new Date().toISOString(), memoryItemId, privacyDomain);
-    this.deleteKeyEnvelope(existing.keyEnvelopeRef);
+    this.removeContent(existing, 'deleted');
 
     return 'deleted';
   }
@@ -648,18 +610,55 @@ export class MemoryStore {
       return 'already_tombstoned';
     }
 
+    this.removeContent(existing, 'tombstoned');
+
+    return 'tombstoned';
+  }
+
+  /**
+   * What deleting an item takes with it, for a person's deletion and for a
+   * policy's alike. One writer since finding B294: there were two, and the
+   * second - the retention sweep's - cleared `content` alone.
+   *
+   * ADR 0070 with ADR 0129 SR3, finding B251. The place goes with the
+   * content.
+   *
+   * SR3 says a place is "governed by the paths that already govern a memory
+   * item". This was the path that did not: deleting cleared `content` and
+   * left the coordinates standing - readable through
+   * `picoMemoryItemPlace`, not only present in the file. A person who
+   * deletes what they wrote down does not mean "keep where I was".
+   *
+   * `secure_delete` (finding B245) takes the bytes out of the page on this
+   * write, so the coordinates leave the file rather than only the answer.
+   *
+   * **`source_ref` geht mit** (Nutzerentscheidung 20 vom 2026-09-22). Eine
+   * Herkunftsreferenz sagt, woher etwas kam, und das kann verraten, was
+   * jemand gelesen hat - sie ist naeher am Inhalt als an der Gestalt. Heute
+   * schreibt sie kein Produktweg; das Leeren kostet also nichts und bindet
+   * den, der sie spaeter fuellt.
+   *
+   * **`kept_memory_item_id` bleibt**, und zwar gemessen: es ist der
+   * Nachschlageschluessel von `home.memory.forget`, das damit die Domaene
+   * des Stuecks findet und sonst mit `not_kept_by_you` abweist. Wer den
+   * Rueckruf vergisst, koennte danach sein Erinnerungsstueck nicht mehr
+   * vergessen - die eine Loeschung naehme der Person die andere weg.
+   */
+  private removeContent(item: MemoryItem, deletionState: 'deleted' | 'tombstoned'): void {
     this.db
       .prepare(`
         UPDATE memory_item
         SET content = NULL,
-            deletion_state = 'tombstoned',
+            source_ref = NULL,
+            latitude_deg = NULL,
+            longitude_deg = NULL,
+            accuracy_m = NULL,
+            deletion_state = ?,
             updated_at = ?
         WHERE memory_item_id = ? AND privacy_domain = ?
       `)
-      .run(new Date().toISOString(), memoryItemId, privacyDomain);
-    this.deleteKeyEnvelope(existing.keyEnvelopeRef);
-
-    return 'tombstoned';
+      .run(deletionState, new Date().toISOString(), item.memoryItemId, item.privacyDomain);
+    this.deleteKeyEnvelope(item.keyEnvelopeRef);
   }
 
   private insertKeyEnvelope(envelope: KeyEnvelopeRecord): void {
