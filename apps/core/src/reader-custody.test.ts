@@ -183,6 +183,32 @@ function makeRecords(): ReaderCustodyRecords {
 }
 
 describe('ReaderCustodyStore (ADR 0086)', () => {
+  it.each([
+    ['recordDomain', 'domain', []],
+    ['recordReaderGrant', 'grant', ['domainAuthorityId']],
+    ['recordReaderGrantLifecycle', 'lifecycle', ['readerGrantId']],
+    ['discardDomain', 'lifecycle', ['domainAuthorityId']],
+    ['recordKekRotation', 'rotation', ['domainAuthorityId']],
+    ['recordWriterGrant', 'grant', ['domainAuthorityId']],
+    ['recordWriterGrantLifecycle', 'lifecycle', ['writerGrantId']],
+    ['recordItem', 'item', ['writerGrantId', 'domainAuthorityId']],
+  ] as const)('%s refuses a shapeless record instead of throwing (B296)', async (method, part, identifiers) => {
+    const { store } = openHarness();
+    const submit = async (record: unknown) =>
+      (store[method] as (record: unknown) => unknown).call(store, record);
+    const named = Object.fromEntries(identifiers.map((identifier) => [identifier, 'unheard_of']));
+    for (const shapeless of [
+      undefined, null, 'text', {}, { [part]: null }, { [part]: {} },
+      ...identifiers.flatMap((identifier) => [7, {}, []].map((value) => ({ [part]: { ...named, [identifier]: value } }))),
+    ]) {
+      expect(await submit(shapeless), JSON.stringify(shapeless)).toEqual({ ok: false, reason: 'invalid_record' });
+    }
+    if (identifiers.length > 0) {
+      // Named but not held stays its own answer.
+      expect(await submit({ [part]: named })).toMatchObject({ ok: false, reason: expect.stringMatching(/^unknown_/u) });
+    }
+  });
+
   it('stores only signed authority and opaque ciphertext on a separate path', () => {
     const harness = openHarness();
     const records = makeRecords();

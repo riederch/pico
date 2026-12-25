@@ -3,9 +3,11 @@ import {
   picoHomeDomainReadGrantLifecycleRecordSchema,
   picoHomeDomainReadGrantRecordSchema,
   picoHomeMembershipCredentialSchema,
+  picoHomeMembershipLifecycleRecordSchema,
   type PicoHomeDomainReadGrantLifecycleRecord,
   type PicoHomeDomainReadGrantRecord,
   type PicoHomeMembershipIssuerStatement,
+  type PicoHomeMembershipLifecycleRecord,
   type PicoIdentityDelegationSignatureInput,
   type PicoIdentityKeyRecordSignatureInput,
   type PicoIdentityRevocationSignatureInput,
@@ -90,6 +92,33 @@ export function parsePicoHomeMembershipIssuerStatement(source: unknown): PicoHom
   };
 }
 
+/**
+ * Der Satz, der eine Mitgliedschaft aendert (ADR 0080). `credentialId` muss
+ * eine Zeichenkette sein, weil der Store sie nachschlaegt, *bevor* jemand die
+ * Unterschrift prueft: ohne das war ein formloser Satz ein Serverfehler statt
+ * einer Ablehnung (Befund B296).
+ */
+export function parsePicoHomeMembershipLifecycleRecord(source: unknown): PicoHomeMembershipLifecycleRecord {
+  if (!isRecord(source)
+    || !hasExactKeys(source, ['schema', 'lifecycle', 'issuerIdentityKeyRecord', 'issuerSignatureHex', 'createdAt'])
+    || source.schema !== picoHomeMembershipLifecycleRecordSchema
+    || !isRecord(source.lifecycle)
+    || typeof source.lifecycle.credentialId !== 'string'
+    || !isRecord(source.issuerIdentityKeyRecord)
+    || !isHexOfBytes(stringField(source, 'issuerSignatureHex'), 64)
+    || typeof source.createdAt !== 'string') {
+    throw new Error('Pico Home membership lifecycle record is invalid.');
+  }
+
+  return {
+    schema: picoHomeMembershipLifecycleRecordSchema,
+    lifecycle: source.lifecycle as unknown as PicoHomeMembershipLifecycleRecord['lifecycle'],
+    issuerIdentityKeyRecord: parsePicoIdentityKeyRecord(source.issuerIdentityKeyRecord),
+    issuerSignatureHex: stringField(source, 'issuerSignatureHex'),
+    createdAt: source.createdAt,
+  };
+}
+
 export function parsePicoHomeDomainReadGrantStatement(
   source: unknown,
 ): Omit<PicoHomeDomainReadGrantRecord, 'createdAt'> {
@@ -117,6 +146,8 @@ export function parsePicoHomeDomainReadGrantLifecycleStatement(
     || !hasExactKeys(source, ['schema', 'lifecycle', 'issuerIdentityKeyRecord', 'issuerSignatureHex'])
     || source.schema !== picoHomeDomainReadGrantLifecycleRecordSchema
     || !isRecord(source.lifecycle)
+    // Looked up before the signature is checked, as above (B296).
+    || typeof source.lifecycle.grantId !== 'string'
     || !isRecord(source.issuerIdentityKeyRecord)
     || !isHexOfBytes(stringField(source, 'issuerSignatureHex'), 64)) {
     throw new Error('Pico Home domain read-grant lifecycle statement is invalid.');

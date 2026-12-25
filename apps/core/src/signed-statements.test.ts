@@ -2,6 +2,7 @@ import {
   picoHomeDomainReadGrantLifecycleRecordSchema,
   picoHomeDomainReadGrantRecordSchema,
   picoHomeMembershipCredentialSchema,
+  picoHomeMembershipLifecycleRecordSchema,
   picoIdentitySuite,
 } from '@pico/protocol';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +11,7 @@ import {
   parsePicoHomeDomainReadGrantLifecycleStatement,
   parsePicoHomeDomainReadGrantStatement,
   parsePicoHomeMembershipIssuerStatement,
+  parsePicoHomeMembershipLifecycleRecord,
   parsePicoIdentityKeyRecord,
   parseSignedPicoIdentityDelegation,
   parseSignedPicoIdentityRevocation,
@@ -34,11 +36,19 @@ const readers: [string, Reader, Record<string, unknown>, string | undefined, str
   ['membership', parsePicoHomeMembershipIssuerStatement,
     { schema: picoHomeMembershipCredentialSchema, membership: {}, ...issued }, 'issuerSignatureHex',
     'Pico Home membership credential is invalid.'],
+  ['membership lifecycle', parsePicoHomeMembershipLifecycleRecord,
+    {
+      schema: picoHomeMembershipLifecycleRecordSchema,
+      lifecycle: { credentialId: 'member_0001' },
+      ...issued,
+      createdAt: '2026-12-25T12:00:00.000Z',
+    }, 'issuerSignatureHex',
+    'Pico Home membership lifecycle record is invalid.'],
   ['read grant', parsePicoHomeDomainReadGrantStatement,
     { schema: picoHomeDomainReadGrantRecordSchema, grant: {}, ...issued }, 'issuerSignatureHex',
     'Pico Home domain read grant is invalid.'],
   ['read-grant lifecycle', parsePicoHomeDomainReadGrantLifecycleStatement,
-    { schema: picoHomeDomainReadGrantLifecycleRecordSchema, lifecycle: {}, ...issued }, 'issuerSignatureHex',
+    { schema: picoHomeDomainReadGrantLifecycleRecordSchema, lifecycle: { grantId: 'grant_0001' }, ...issued }, 'issuerSignatureHex',
     'Pico Home domain read-grant lifecycle statement is invalid.'],
   ['delegation', parseSignedPicoIdentityDelegation, signed, 'signatureHex', 'Pico identity delegation is invalid.'],
   ['revocation', parseSignedPicoIdentityRevocation, signed, 'signatureHex', 'Pico identity revocation is invalid.'],
@@ -59,7 +69,7 @@ describe.each(readers)('reading a foreign %s', (_name, read, valid, signatureFie
   });
 
   it('refuses a field too many and any field too few', () => {
-    expect(() => read({ ...valid, createdAt: '2026-12-24T12:00:00.000Z' })).toThrow(error);
+    expect(() => read({ ...valid, oneTooMany: true })).toThrow(error);
     for (const field of Object.keys(valid)) {
       const { [field]: _dropped, ...rest } = valid;
       expect(() => read(rest), field).toThrow(error);
@@ -75,6 +85,21 @@ describe.each(readers)('reading a foreign %s', (_name, read, valid, signatureFie
       expect(() => read({ ...valid, [signatureField]: 'zz'.repeat(64) })).toThrow(error);
     }
   });
+});
+
+it('refuses a lifecycle that does not say, as text, what it is about (B296)', () => {
+  const error = /lifecycle (record|statement) is invalid/u;
+  for (const lifecycle of [{}, { credentialId: 7, grantId: 7 }, { credentialId: {}, grantId: {} }]) {
+    expect(() => parsePicoHomeMembershipLifecycleRecord({
+      schema: picoHomeMembershipLifecycleRecordSchema, lifecycle, ...issued, createdAt: '2026-12-25T12:00:00.000Z',
+    })).toThrow(error);
+    expect(() => parsePicoHomeDomainReadGrantLifecycleStatement({
+      schema: picoHomeDomainReadGrantLifecycleRecordSchema, lifecycle, ...issued,
+    })).toThrow(error);
+  }
+  expect(() => parsePicoHomeMembershipLifecycleRecord({
+    schema: picoHomeMembershipLifecycleRecordSchema, lifecycle: { credentialId: 'member_0001' }, ...issued, createdAt: 7,
+  })).toThrow(error);
 });
 
 it('bounds the revocations a session request may carry', () => {

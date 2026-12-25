@@ -45,6 +45,7 @@ import type { IdentityVerificationSodium } from '@pico/identity';
 import type {
   PicoIdentityReaderKeySelectionResult,
 } from './reader-key.js';
+import { isRecord } from './request-fields.js';
 
 export interface ReaderCustodyAuthoritySource {
   foundingRecord(): PicoHomeFoundingRecord | undefined;
@@ -286,6 +287,9 @@ export class ReaderCustodyStore {
     record: PicoReaderCustodyReaderGrantRecord,
     at: string = new Date().toISOString(),
   ): Promise<ReaderCustodyRecordResult<PicoReaderCustodyReaderGrantView>> {
+    if (!namesItsSubject(record, 'grant', ['domainAuthorityId'])) {
+      return { ok: false, reason: 'invalid_record' };
+    }
     const domain = this.domainRecord(record.grant.domainAuthorityId);
     if (domain === undefined) {
       return { ok: false, reason: 'unknown_domain' };
@@ -398,6 +402,9 @@ export class ReaderCustodyStore {
     record: PicoReaderCustodyReaderGrantLifecycleRecord,
     at: string = new Date().toISOString(),
   ): ReaderCustodyRecordResult<PicoReaderCustodyReaderGrantView> {
+    if (!namesItsSubject(record, 'lifecycle', ['readerGrantId'])) {
+      return { ok: false, reason: 'invalid_record' };
+    }
     const grant = this.readerGrantRecord(record.lifecycle.readerGrantId);
     if (grant === undefined) {
       return { ok: false, reason: 'unknown_reader_grant' };
@@ -490,6 +497,9 @@ export class ReaderCustodyStore {
     discardedWriterGrants: number;
     discardedRotations: number;
   }> {
+    if (!namesItsSubject(record, 'lifecycle', ['domainAuthorityId'])) {
+      return { ok: false, reason: 'invalid_record' };
+    }
     const domain = this.domainRecord(record.lifecycle.domainAuthorityId);
     if (domain === undefined) {
       /**
@@ -534,6 +544,9 @@ export class ReaderCustodyStore {
     record: PicoReaderCustodyKekRotationRecord,
     at: string = new Date().toISOString(),
   ): ReaderCustodyRecordResult<PicoReaderCustodyKekRotationView> {
+    if (!namesItsSubject(record, 'rotation', ['domainAuthorityId'])) {
+      return { ok: false, reason: 'invalid_record' };
+    }
     const domain = this.domainRecord(record.rotation.domainAuthorityId);
     if (domain === undefined) {
       return { ok: false, reason: 'unknown_domain' };
@@ -602,6 +615,9 @@ export class ReaderCustodyStore {
     record: PicoReaderCustodyWriterGrantRecord,
     at: string = new Date().toISOString(),
   ): ReaderCustodyRecordResult<PicoReaderCustodyWriterGrantView> {
+    if (!namesItsSubject(record, 'grant', ['domainAuthorityId'])) {
+      return { ok: false, reason: 'invalid_record' };
+    }
     const domain = this.domainRecord(record.grant.domainAuthorityId);
     if (domain === undefined) {
       return { ok: false, reason: 'unknown_domain' };
@@ -682,6 +698,9 @@ export class ReaderCustodyStore {
     record: PicoReaderCustodyWriterGrantLifecycleRecord,
     at: string = new Date().toISOString(),
   ): ReaderCustodyRecordResult<PicoReaderCustodyWriterGrantView> {
+    if (!namesItsSubject(record, 'lifecycle', ['writerGrantId'])) {
+      return { ok: false, reason: 'invalid_record' };
+    }
     const grant = this.writerGrantRecord(record.lifecycle.writerGrantId);
     if (grant === undefined) {
       return { ok: false, reason: 'unknown_writer_grant' };
@@ -749,6 +768,9 @@ export class ReaderCustodyStore {
     record: PicoReaderCustodyItemRecord,
     at: string = new Date().toISOString(),
   ): ReaderCustodyRecordResult<PicoReaderCustodyItemView> {
+    if (!namesItsSubject(record, 'item', ['writerGrantId', 'domainAuthorityId'])) {
+      return { ok: false, reason: 'invalid_record' };
+    }
     const grant = this.writerGrantRecord(record.item.writerGrantId);
     if (grant === undefined) {
       return { ok: false, reason: 'unknown_writer_grant' };
@@ -2440,6 +2462,22 @@ export class ReaderCustodyStore {
 
 interface StoredJsonRow {
   recordJson: string;
+}
+
+/**
+ * Whether a foreign record says, as text, which stored row it is about.
+ *
+ * Every intake below the first looks that row up before anything verifies the
+ * record's shape, so a shapeless one used to be a server fault instead of a
+ * refusal (B296). The rest of the shape stays with the verifiers.
+ */
+function namesItsSubject(record: unknown, part: string, identifiers: readonly string[]): boolean {
+  if (!isRecord(record)) {
+    return false;
+  }
+  const statement = record[part];
+  return isRecord(statement)
+    && identifiers.every((identifier) => typeof statement[identifier] === 'string');
 }
 
 function domainView(

@@ -29,6 +29,7 @@ import {
   parsePicoHomeDomainReadGrantLifecycleStatement,
   parsePicoHomeDomainReadGrantStatement,
   parsePicoHomeMembershipIssuerStatement,
+  parsePicoHomeMembershipLifecycleRecord,
 } from './signed-statements.js';
 
 /**
@@ -171,7 +172,12 @@ export function createHomeAuthorityOperations({
    * Link path would be a second set of rules about who may remove somebody.
    */
   function recordHomeMembershipLifecycle(body: unknown): FoundationOperationResult {
-    const record = (body ?? {}) as PicoHomeMembershipLifecycleRecord;
+    let record: PicoHomeMembershipLifecycleRecord;
+    try {
+      record = parsePicoHomeMembershipLifecycleRecord(body);
+    } catch (error) {
+      return { statusCode: 400, body: { error: (error as Error).message } };
+    }
     const recorded = store.recordPicoHomeMembershipLifecycle({ sodium, record });
 
     if (!recorded.ok) {
@@ -183,7 +189,7 @@ export function createHomeAuthorityOperations({
 
     appendServerEvent('home.membership_changed', {
       credentialId: recorded.membership.sourceRef,
-      lifecycleId: record.lifecycle?.lifecycleId ?? '',
+      lifecycleId: record.lifecycle.lifecycleId,
       subjectPicoIdentityFingerprintHex: recorded.membership.picoIdentityFingerprintHex,
       status: recorded.membership.status,
     });

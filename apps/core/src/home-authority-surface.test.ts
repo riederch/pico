@@ -250,6 +250,17 @@ describe('Mitgliedschaft (ADR 0080)', () => {
       .toEqual({ status: 401, body: { error: 'invalid_issuer_signature' } });
     expect(order).toEqual(['home.membership_recorded']);
   });
+
+  it('nennt einen formlosen Lebenslauf eine Ablehnung und keinen Serverfehler (B296)', async () => {
+    const { call, operations, order } = openSurface();
+    const refused = { error: 'Pico Home membership lifecycle record is invalid.' };
+    for (const body of [undefined, {}, { ...membershipLifecycle(), lifecycle: null }]) {
+      expect(await call('POST', 'membership-lifecycle', body)).toEqual({ status: 400, body: refused });
+    }
+    expect(await operations.executeHomeAuthoritySubmit({ resource: 'membership_lifecycle', record: {} }))
+      .toEqual({ statusCode: 400, body: refused });
+    expect(order).toEqual([]);
+  });
 });
 
 describe('Leserechte auf eine Domaene (ADR 0082)', () => {

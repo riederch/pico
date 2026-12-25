@@ -1039,6 +1039,16 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B296 — ein formloser Satz war ein Serverfehler (2026-12-25).** Acht Eingänge
+schlagen nach, wovon ein signierter Satz handelt, *bevor* jemand seine Form
+prüft: der Lebenslauf einer Mitgliedschaft, der eines Leserechts und sechs
+Sätze der Leser-Verwahrung samt Eintrag. Fehlte die Kennung oder war sie kein
+Text, warf die Abfrage. Durchgelassen wurde nichts, aber die Antwort war 500,
+über Pico Link `operation_failed`, und beides sagt „das Home ist kaputt“, wo
+„dieser Satz ist es“ gemeint war. Jetzt ist es überall 400. Bei der
+Leser-Verwahrung steht die Prüfung im Store, weil Routen, Sammelruf und
+`reader_custody_item` dort zusammenlaufen.
+
 **B295 — die Autoritätsressourcen haben eigene Flächen (2026-12-25, P8).**
 `home-authority-surface.ts` trägt Mitgliedschaft, Leserecht, Frische-Nachweis
 und die zwei Sammelrufe von Pico Link; `share-envelope-surface.ts` die
