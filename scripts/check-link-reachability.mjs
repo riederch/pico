@@ -50,9 +50,17 @@ import { readPicoLinkDirectOperations } from './link-operations.mjs';
 
 const repoRoot = join(fileURLToPath(new URL('..', import.meta.url)));
 
-/** Where an operation is declared and where it is answered. Neither is a caller. */
+/**
+ * Where an operation is declared and where it is answered. Neither is a caller.
+ *
+ * The answering side is the whole Home and not one file (finding B291). It was
+ * `apps/core/src/app.ts` until the dispatch was split by subject; the modules
+ * beside it spell every operation they answer, so naming one file here would
+ * have let the Home vouch for its own operations. `link-direct.ts` had done
+ * that for three of them all along.
+ */
 const declaresTheList = 'packages/protocol/src/index.ts';
-const answersThem = 'apps/core/src/app.ts';
+const answersThem = 'apps/core/';
 
 /**
  * Operations nothing calls, and why that is not a defect today.
@@ -145,7 +153,7 @@ if (operations.length === 0) {
 }
 
 const callers = sources.filter((path) =>
-  !isTestOnly(path) && path !== declaresTheList && path !== answersThem);
+  !isTestOnly(path) && path !== declaresTheList && !path.startsWith(answersThem));
 /**
  * **Und die Ressourcen darin, seit dem 2026-08-22.**
  *

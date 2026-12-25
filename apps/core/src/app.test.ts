@@ -2638,6 +2638,22 @@ describe('Pico Home Core app', () => {
     expect(rotated).toHaveLength(1);
     expect(rotated[0].payload).toEqual({});
 
+    // The next rotation starts from the pair the Home speaks with now, not
+    // from the one it was founded with.
+    const next = await linkRequest('home.host.rotation.prepare', {
+      reasonCategory: 'host_key_rotated',
+    }, {
+      signingKeyFingerprintHex:
+        rotation.newHostPublicKeys.signingKeyFingerprintHex,
+      signingPublicKeyHex:
+        rotation.newHostPublicKeys.signingPublicKeyHex,
+      keyAgreementPublicKeyHex:
+        rotation.newHostPublicKeys.keyAgreementPublicKeyHex,
+    });
+    expect((next.result as unknown as typeof proposal)
+      .continuity.outgoingHostSigningKeyFingerprintHex)
+      .toBe(rotation.newHostPublicKeys.signingKeyFingerprintHex);
+
     await app.close();
   });
 

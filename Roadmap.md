@@ -1039,6 +1039,36 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B291 — die Verteilstelle von Pico Link ist nach Themen geteilt (2026-12-25,
+P8).** `dispatchPicoLinkOperation` war eine Funktion von 3.070 Zeilen. In
+`app.ts` steht jetzt nur noch, *welche* Operation aus der Ferne erreichbar ist
+und welches Modul sie beantwortet; die Liste bleibt eine (ADR 0107). Sechs
+Module tragen 54 der 59 Operationen: `link-memory-`, `link-supply-`,
+`link-reader-custody-`, `link-presence-`, `link-model-` und
+`link-device-operations.ts`. Fünf bleiben: Setup, Move-In, die zwei
+Sammelrufe der Autorität und der Speicherzustand. Beide Seiten sind
+erschöpfend: eine Operation ohne Modul und ein Modul ohne Fall bauen nicht.
+`app.ts` ist 3.130 Zeilen kürzer.
+
+Wörtlich, mit einer Ausnahme: die Hostschlüssel waren eine Variable im selben
+Körper und werden jetzt je Aufruf erfragt und nach einer Rotation einmal
+zurückgegeben. Nebenbei stehen sechs Begründungen wieder über der Operation,
+von der sie handeln; spätere Fälle hatten sich dazwischengeschoben.
+
+**Zwei Leser hätten den Umzug nicht bemerkt.** `reach:check` nahm genau eine
+Datei des Homes als Aufrufer aus, also hätte jedes Modul für seine eigenen
+Operationen gebürgt - `link-direct.ts` tat das für drei schon immer. Jetzt
+ist das ganze Home ausgenommen, und alle 59 Aussagen halten. `link:walk` las die
+Recovery-Phasen aus `app.ts` und hätte sie still verloren.
+
+**Zwölf von 31 Pflanzungen blieben im ersten Durchgang grün**, elf davon
+wegen einer Lücke in den Tests des Kerns: eine fremde Antwort behalten, ein Schlüsselsatz für ein anderes
+Home oder außerhalb seines Zeitfensters, die Wirkung nach einer bestätigten
+Rückfrage, die Registrierung des Postfachs vor seiner Übergabe. Die Parkfragen
+prüfte der Kern gar nicht selbst. Mit 27 neuen Fällen sind alle 31 rot. Gegen
+echte Prozesse nimmt das Home 57 von 59 Operationen an; die zwei übrigen haben
+keinen Aufrufer (ADR 0114 T4).
+
 **B290 — die ersten Routen verlassen `app.ts` (2026-12-24, P8).** Zwei Grenzen
 auf einmal, wieder wörtlich: `reader-custody-surface.ts` trägt die zwölf
 Routen der Leser-Verwahrung und die sechs Vorgänge, die sie mit Pico Link

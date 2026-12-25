@@ -44,7 +44,7 @@ const scopes = [
  * ein Fehler - sonst deckt es eines Tages eine neue Stelle gleichen Namens.
  */
 const argued = new Map([
-  ['apps/core/src/app.ts|(async () => {', 'Die Messung eines Modellhosts: der ganze Koerper steht in try/catch, und der Fangzweig schreibt nur in die Liste im Speicher und in die Live-Ansicht.'],
+  ['apps/core/src/link-model-operations.ts|(async () => {', 'Die Messung eines Modellhosts: der ganze Koerper steht in try/catch, und der Fangzweig schreibt nur in die Liste im Speicher und in die Live-Ansicht.'],
   ['apps/core/src/periodic-task-scheduler.ts|tick()', 'Der einzige fremde Aufruf des Ticks, `options.request`, steht in try/catch; der Rest liest Maps im Speicher und die eingespeiste Uhr. Anders als der Terminplaner beruehrt er keinen Speicher.'],
   ['apps/vault-daemon/src/reader-access.ts|worker.terminate()', 'Node lehnt `terminate()` nicht ab; die Promise traegt nur den Exit-Code des Workers, und der Kanal ist davor schon geschlossen.'],
   ['apps/vault-daemon/src/cli.ts|client.close()', '`close()` wartet nur auf das close-Ereignis des Sockets und hat keinen Weg, der wirft.'],

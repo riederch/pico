@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -207,14 +207,22 @@ const acceptedResources = new Set(entries
  * Vetofenster, `complete` schliesst ab. Eine davon durchzubringen färbte den
  * Namen grün - und die eine, auf die es ankommt, ist nicht die harmloseste.
  *
- * Aus dem Home gelesen statt danebengeschrieben, wie die Ressourcen darüber.
+ * Aus dem Home gelesen statt danebengeschrieben, wie die Ressourcen darüber -
+ * und seit B291 aus jeder Quelle des Homes: `app.ts` nennt die Operation noch,
+ * beantwortet wird sie in einem Modul daneben, und eine feste Datei hier hätte
+ * die drei Phasen still verloren.
  */
 const servedPhases = new Set();
-const recoveryCase = /case 'home\.device\.recovery\.submit':([\s\S]*?)\n        case '/u
-  .exec(homeSource);
-if (recoveryCase !== null) {
-  for (const found of recoveryCase[1].matchAll(/args\.phase === '(\w+)'/gu)) {
-    servedPhases.add(found[1]);
+const coreSources = join(repoRoot, 'apps', 'core', 'src');
+for (const name of readdirSync(coreSources)) {
+  if (!name.endsWith('.ts') || name.endsWith('.test.ts')) continue;
+  const text = readFileSync(join(coreSources, name), 'utf8');
+  for (const [, body] of text.matchAll(
+    /case 'home\.device\.recovery\.submit':([\s\S]*?)\n\s*case '/gu,
+  )) {
+    for (const found of body.matchAll(/args\.phase === '(\w+)'/gu)) {
+      servedPhases.add(found[1]);
+    }
   }
 }
 const acceptedPhases = new Set(entries
