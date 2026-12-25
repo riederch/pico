@@ -2377,6 +2377,102 @@ describe('Pico Home Core app', () => {
     }
   });
 
+  it('labels what a resident writes with the class their session proves (ADR 0116 W2)', async () => {
+    // Only a claimed Home without an operator lets an identity session reach
+    // this route at all; everywhere else the access class refuses it first.
+    const app = await buildAppWithCapturedLog();
+    const { sealedClaim } = await claimPicoHomeThroughSealedFlow(app, readMoveInCode(app));
+    const founderFingerprint = sealedClaim.claim.claimantIdentityKeyFingerprintHex;
+
+    // Enroll the founder's own device: the founding record is the founder's
+    // membership root, so the identity session stands without a credential.
+    const deviceSigning = sodium.crypto_sign_keypair();
+    const deviceSigningKeyRecord: PicoIdentityKeyRecordSignatureInput = {
+      suite: picoIdentitySuite,
+      keyRole: 'device_signing',
+      publicKeyHex: bytesToHex(deviceSigning.publicKey),
+    };
+    const deviceAgreement = sodium.crypto_box_keypair();
+    const deviceAgreementKeyRecord: PicoIdentityKeyRecordSignatureInput = {
+      suite: picoIdentitySuite,
+      keyRole: 'device_key_agreement',
+      publicKeyHex: bytesToHex(deviceAgreement.publicKey),
+    };
+    const delegation: PicoIdentityDelegationSignatureInput = {
+      suite: picoIdentitySuite,
+      delegationId: 'delegation_host_rotation_founder',
+      issuerIdentityKeyFingerprintHex: founderFingerprint,
+      subjectSigningKeyFingerprintHex:
+        keyRecordFingerprintHex(deviceSigningKeyRecord),
+      subjectKeyAgreementKeyFingerprintHex:
+        keyRecordFingerprintHex(deviceAgreementKeyRecord),
+      scopes: ['surface_session'],
+      ...picoTestValidityWindow(),
+      lifecycleOrder: 'seq:0000000000000002',
+    };
+    const challenge = (await app.inject({
+      method: 'POST',
+      url: '/api/auth/identity-challenges',
+    })).json() as { challengeId: string; verifierNonceHex: string; verifierContext: string };
+    const identitySession = await app.inject({
+      method: 'POST',
+      url: '/api/auth/identity-session',
+      payload: {
+        challengeId: challenge.challengeId,
+        identityKeyRecord: sealedClaim.claimantIdentityKeyRecord,
+        deviceSigningKeyRecord,
+        deviceKeyAgreementKeyRecord: deviceAgreementKeyRecord,
+        delegation: {
+          record: delegation,
+          signatureHex: bytesToHex(sodium.crypto_sign_detached(
+            buildPicoIdentityDelegationSignatureInput(delegation),
+            sealedClaim.claimantPrivateKey,
+          )),
+        },
+        revocations: [],
+        possessionSignatureHex: bytesToHex(sodium.crypto_sign_detached(
+          buildPicoIdentityPossessionSignatureInput({
+            suite: picoIdentitySuite,
+            subjectKeyFingerprintHex:
+              keyRecordFingerprintHex(deviceSigningKeyRecord),
+            verifierNonceHex: challenge.verifierNonceHex,
+            verifierContext: challenge.verifierContext,
+          }),
+          deviceSigning.privateKey,
+        )),
+      },
+    });
+    expect(identitySession.statusCode).toBe(201);
+
+    const write = (headers: Record<string, string>) => app.inject({
+      method: 'POST',
+      url: '/api/events',
+      headers,
+      payload: { deviceId: 'device-1', type: 'message.created', payload: { role: 'user', text: 'x' } },
+    });
+    expect((await write({ authorization: `Bearer ${identitySession.json().session as string}` })).json().event.origin)
+      .toBe('home_member');
+    expect((await write({})).json().event.origin).toBe('unattributed');
+
+    await app.close();
+  });
+
+  it('keeps the live channel beating from boot to close', async () => {
+    const started = vi.spyOn(globalThis, 'setInterval');
+    const cleared = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      const app = await buildApp({ host: '127.0.0.1', port: 0, databasePath: createDatabasePath(), deviceId: 'test-core' });
+      const beats = started.mock.calls.flatMap(([, delay], index) =>
+        (delay === 30_000 ? [started.mock.results[index]?.value as unknown] : []));
+      expect(beats).toHaveLength(1);
+      await app.close();
+      expect(cleared.mock.calls.map(([timer]) => timer as unknown)).toContain(beats[0]);
+    } finally {
+      started.mockRestore();
+      cleared.mockRestore();
+    }
+  });
+
   it('rotates the host keys over Pico Link and answers to the new head at once', async () => {
     const databasePath = createDatabasePath();
     const app = await buildAppWithCapturedLog({ databasePath });

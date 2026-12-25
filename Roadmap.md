@@ -1039,6 +1039,21 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B297 — Ereignisse und der Live-Kanal haben eigene Flächen (2026-12-25, P8).**
+Drei Module nach drei Fragen: `event-intake.ts` liest, was jemand einreichen
+darf, und schreibt nichts; `event-surface.ts` beschreibt und liest das
+Protokoll und vergibt die Herkunft; `live-channel.ts` hält die Verbindungen und
+Tickets und trennt sie bei einem Widerruf. Wer den Kanal öffnen darf, stand
+schon in `realtime-access.ts` (B287). Wörtlich umgezogen; `app.ts` hat jetzt
+3.825 Zeilen, 684 weniger.
+
+74 Pflanzungen, 72 rot, zwei gleichwertig. Fünf waren zuerst grün, weil niemand
+es fuhr: dass ein Lebenszeichen zählt, dass eine geschlossene Verbindung
+vergessen wird, dass der Taktgeber mit dem Home beginnt und endet, und dass ein
+Bewohner als `home_member` schreibt. Letzteres geht über HTTP nur, solange ein
+beanspruchtes Home keinen Operator hat; sonst weist die Zugangsklasse eine
+Identitätssitzung vorher ab.
+
 **B296 — ein formloser Satz war ein Serverfehler (2026-12-25).** Acht Eingänge
 schlagen nach, wovon ein signierter Satz handelt, *bevor* jemand seine Form
 prüft: der Lebenslauf einer Mitgliedschaft, der eines Leserechts und sechs

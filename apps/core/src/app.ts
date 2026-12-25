@@ -1,6 +1,4 @@
-import { isPicoInstant } from '@pico/protocol/instant';
-import { isPicoPrivacyDomain } from '@pico/protocol/privacy-domain';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   PicoModelProviderMeasurements,
 } from './model-provider-measurement.js';
@@ -14,32 +12,12 @@ import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
-  validateFoundationEventPayload,
-  foundationEventTypes,
-  serverSynthesizedFoundationEventTypes,
-  payloadPostures,
-  picoEventTypes,
   picoHomeContinuityChainSchema,
   picoIdentitySuite,
   protocolCapabilities,
-  clientWritableMessageCreatedRoles,
-  realtimeMessageType,
-  writablePayloadPostures,
   type FoundationEventPayload,
   type FoundationEventType,
-  type MemoryRecordedPayload,
-  type MessageCreatedPayload,
-  type PicoEventOriginClass,
-  type MemoryTombstonePayload,
-  type PayloadPosture,
-  type PicoCoreConnectedMessage,
-  type PicoEvent,
-  type PicoEventCreatedMessage,
-  type PicoEventCreateResponse,
-  type PicoEventListResponse,
-  type PicoEventType,
   type PicoHomeContinuityChainResponse,
-  type PicoRealtimeTicketResponse,
   type PicoSystemStatusResponse,
   type PicoSystemVersionResponse,
   detectPicoClockDivergence,
@@ -62,7 +40,6 @@ import { EventFactory } from './event-factory.js';
 // ADR 0127. A runtime imports a module; a module never imports a runtime. The
 // edge points one way, or the two packages form a cycle.
 import { picoCalendarStandingCommitments } from '@pico/module-calendar/commitments';
-import { parsePicoPlace } from '@pico/protocol/place';
 import { picoDeclaredEffectNames, type PicoActionRequest } from '@pico/protocol/action';
 import type { PicoLinkDirectOperation } from '@pico/protocol';
 import { bindPicoModuleEffects } from '@pico/protocol/module';
@@ -141,10 +118,8 @@ import { PicoRequestQuota } from './request-quota.js';
 import { startPicoTimeBoundScheduler } from './time-bound-scheduler.js';
 import {
   EventStore,
-  type EventCursor,
   type PicoDepotAttachment,
 } from './event-store.js';
-import type { MemoryStore } from './memory-store.js';
 import { HomeMembershipReadership, SoleResidentReadership, type DomainReadership } from './domain-readership.js';
 import { registerWebDashboard } from './static-web.js';
 import { assertKeyStoreSeparation, KeyStore } from './key-store.js';
@@ -161,12 +136,8 @@ import {
   type OperatorStore,
 } from './operator-store.js';
 import {
-  authorizeRealtimeConnection,
-  createRealtimeTicket,
-  isWebSocketOriginAllowed,
   purgeSessionRealtimeTickets,
   redactTicketQueryValue,
-  type RealtimeTicketRecord,
 } from './realtime-access.js';
 import { isBearerTokenAuthorized, readBearerCredential } from './bearer-credential.js';
 import { SessionStore, type SessionPrincipal } from './session-store.js';
@@ -208,7 +179,7 @@ import { createPicoLinkModelOperations } from './link-model-operations.js';
 import { createPicoLinkDeviceOperations } from './link-device-operations.js';
 import { registerMemoryAdministrationRoutes } from './memory-administration-surface.js';
 import { registerMemoryContentRoutes } from './memory-content-surface.js';
-import { isNonEmptyString, isRecord, parseLimit } from './request-fields.js';
+import { isNonEmptyString, isRecord } from './request-fields.js';
 import { PicoIdentityReaderKeySelector } from './reader-key.js';
 import {
   AuthenticatedPicoIdentityReaderKeyFreshnessSource,
@@ -225,14 +196,15 @@ import { PicoShareEnvelopeIssuer } from './share-envelope.js';
 import { parseIdentitySessionRequest } from './signed-statements.js';
 import { registerShareEnvelopeRoutes } from './share-envelope-surface.js';
 import { createHomeAuthorityOperations, registerHomeAuthorityRoutes } from './home-authority-surface.js';
+import { MAX_PAYLOAD_BYTES } from './event-intake.js';
+import { registerEventRoutes } from './event-surface.js';
+import { createLiveChannel, registerLiveChannelRoutes } from './live-channel.js';
 
 const SERVICE_VERSION = '0.3.2';
 // The wire-contract version, owned by @pico/protocol and deliberately not tied
 // to SERVICE_VERSION: a packaging or documentation release must not advertise a
 // protocol change that did not happen (ADR 0025).
 const PROTOCOL_VERSION = picoProtocolVersion;
-const MAX_TEXT_LENGTH = 8_000;
-const MAX_PAYLOAD_BYTES = 32 * 1024;
 const REQUEST_BODY_LIMIT_BYTES = MAX_PAYLOAD_BYTES + (8 * 1024);
 
 /**
@@ -258,80 +230,7 @@ const REQUEST_BODY_LIMIT_BYTES = MAX_PAYLOAD_BYTES + (8 * 1024);
 const PICO_FOUNDATION_REQUEST_TIMEOUT_MS = 10_000;
 const PICO_FOUNDATION_HEADERS_TIMEOUT_MS = 5_000;
 const PICO_FOUNDATION_KEEP_ALIVE_TIMEOUT_MS = 5_000;
-const MAX_INCOMING_LAMPORT = 1_000_000_000;
-const WEBSOCKET_KEEPALIVE_INTERVAL_MS = 30_000;
 const RETENTION_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
-
-const serverOnlyEventTypes = new Set<FoundationEventType>(serverSynthesizedFoundationEventTypes);
-const writableEventTypes = new Set<FoundationEventType>(
-  foundationEventTypes.filter((type) => !serverOnlyEventTypes.has(type)),
-);
-const knownEventTypes = new Set<PicoEventType>(picoEventTypes);
-
-interface IncomingEventBody {
-  deviceId?: unknown;
-  sessionId?: unknown;
-  type?: unknown;
-  stream?: unknown;
-  lamport?: unknown;
-  payload?: unknown;
-  payloadPosture?: unknown;
-  // Never accepted; present so the refusal of a client-asserted origin
-  // (ADR 0116 W1) reads the field instead of casting.
-  origin?: unknown;
-}
-
-interface ValidatedIncomingEventBody {
-  deviceId: string;
-  sessionId?: string;
-  type: FoundationEventType;
-  stream?: string;
-  lamport?: number;
-  payload: FoundationEventPayload;
-  payloadPosture?: PayloadPosture;
-}
-
-interface MemoryRecordedRequest {
-  deviceId: string;
-  sessionId?: string;
-  stream?: string;
-  lamport?: number;
-  privacyDomain: string;
-  contentType: string;
-  content: string;
-  summary?: string;
-  owner?: string;
-  controller?: string;
-  retentionPolicyRef?: string;
-  /** ADR 0118 O1. Present turns this into a time-bound entry. */
-  dueAt?: string;
-  /**
-   * ADR 0129 SR3. Where this was, if it was anywhere.
-   *
-   * Optional, and all three of its parts or none - which is the manual path
-   * issue #3 asks for: a person confirming where they left the car is
-   * recording a place, and that must not need a sensor.
-   */
-  place?: { latitudeDeg: number; longitudeDeg: number; accuracyM: number };
-}
-
-interface RealtimeSocket {
-  readyState: number;
-  OPEN: number;
-  isAlive?: boolean;
-  /**
-   * The session this connection was opened under, when it was opened under one.
-   * Revoking that session has to reach the live stream too: the handshake is
-   * where authority is checked, and without this binding the connection would
-   * outlive the credential that opened it (ADR 0076). Absent for the static
-   * token, which is not revocable, and for the credential-free local mode.
-   */
-  sessionDigest?: string;
-  send(payload: string): void;
-  ping(): void;
-  terminate(): void;
-  on(event: 'close' | 'pong', listener: () => void): void;
-}
 
 // A bearer resolves to one typed authority. In particular, an identity-bound
 // session does not inherit operator or diagnostic powers (ADR 0082).
@@ -525,11 +424,13 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
   const clock = new LamportClock(store.maxLamport());
   const factory = new EventFactory(clock);
   const loginThrottle = new LoginThrottle();
-  const sockets = new Set<RealtimeSocket>();
-  // Carries the session a handshake resolved to from preValidation into the
-  // socket handler, keyed by request so nothing leaks between connections.
-  const handshakeSessionDigests = new WeakMap<FastifyRequest, string>();
-  const realtimeTickets = new Map<string, RealtimeTicketRecord>();
+  const liveChannel = createLiveChannel();
+  const {
+    realtimeTickets,
+    broadcast,
+    terminateSessionSockets,
+    terminateAllSessionSockets,
+  } = liveChannel;
   const operators: OperatorStore = store.operators(sodium);
   const sessions = new SessionStore();
   const identitySessionChallenges = new IdentitySessionChallengeStore();
@@ -974,23 +875,7 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
       + 'This code is valid for this process only and is single-use.',
     );
   }
-  const websocketKeepalive = setInterval(() => {
-    for (const socket of sockets) {
-      if (socket.isAlive === false) {
-        socket.terminate();
-        sockets.delete(socket);
-        continue;
-      }
-
-      socket.isAlive = false;
-
-      if (socket.readyState === socket.OPEN) {
-        socket.ping();
-      }
-    }
-  }, WEBSOCKET_KEEPALIVE_INTERVAL_MS);
-
-  websocketKeepalive.unref();
+  liveChannel.startKeepalive();
 
   // Retention sweep (ADR 0074): deletion-only, fail-safe, runs on boot and
   // periodically. A no-op until items reference a delete_after_max_age policy.
@@ -2395,50 +2280,14 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
   app.decorate('picoSweepDepotFetches', sweepPicoDepotFetches);
 
   app.addHook('onClose', async () => {
-    clearInterval(websocketKeepalive);
+    liveChannel.stop();
     clearInterval(retentionSweep);
     timeBoundScheduler.stop();
     depotFetchScheduler.stop();
     linkRelaySweepScheduler?.stop();
     modelJobScheduler.stop();
-    sockets.clear();
     store.close();
   });
-
-  /**
-   * Revocation has to reach the live stream, not just the next HTTP request.
-   * These mirror the ticket purges: one session's connections, or every
-   * session-backed connection. A connection opened under the static token or in
-   * the credential-free local mode carries no session and is left alone.
-   */
-  function terminateSessionSockets(sessionDigest: string): void {
-    for (const socket of sockets) {
-      if (socket.sessionDigest === sessionDigest) {
-        socket.terminate();
-        sockets.delete(socket);
-      }
-    }
-  }
-
-  function terminateAllSessionSockets(): void {
-    for (const socket of sockets) {
-      if (socket.sessionDigest !== undefined) {
-        socket.terminate();
-        sockets.delete(socket);
-      }
-    }
-  }
-
-  function broadcast(event: PicoEvent): void {
-    const message: PicoEventCreatedMessage = { type: realtimeMessageType.eventCreated, event };
-    const serialized = JSON.stringify(message);
-
-    for (const socket of sockets) {
-      if (socket.readyState === socket.OPEN) {
-        socket.send(serialized);
-      }
-    }
-  }
 
   /**
    * Re-verifies stored membership credentials against the current founding
@@ -3956,300 +3805,14 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
   });
   registerMemoryContentRoutes(app, { store });
 
-  app.post('/api/realtime/tickets', async (request, reply) => {
-    // Tickets exist to carry a credential through a browser WebSocket handshake.
-    // With neither a token nor an operator, `WS /ws` needs no credential and a
-    // ticket would be meaningless.
-    if (config.foundationToken === undefined && !operators.exists()) {
-      return reply.code(404).send({ error: 'Realtime tickets are not enabled.' });
-    }
-
-    const ticket = createRealtimeTicket(realtimeTickets, sessions.digestOf(readBearerCredential(request.headers.authorization)));
-    const response: PicoRealtimeTicketResponse = {
-      ticket: ticket.value,
-      expiresAt: new Date(ticket.expiresAtMs).toISOString(),
-    };
-
-    return reply
-      .code(201)
-      .header('Cache-Control', 'no-store')
-      .send(response);
-  });
-
-  app.get('/api/events', async (request, reply) => {
-    const query = request.query as { limit?: string; after?: string };
-    const limitResult = parseLimit(query.limit);
-
-    if (!limitResult.ok) {
-      return sendNoStore(reply.code(400), { error: limitResult.error });
-    }
-
-    const cursorResult = parseEventCursor(query.after);
-
-    if (!cursorResult.ok) {
-      return sendNoStore(reply.code(400), { error: cursorResult.error });
-    }
-
-    const page = store.listPage({
-      limit: limitResult.limit,
-      after: cursorResult.cursor,
-    });
-
-    const response: PicoEventListResponse = {
-      events: resolveReferenceEvents(page.events, store.memory()),
-      nextCursor: page.nextCursor === null ? null : encodeEventCursor(page.nextCursor),
-      hasMore: page.hasMore,
-      // ADR 0121 J4. This is the surface that reads audit records today, so it
-      // is the one that has to say what its integrity covers. Reading the rows
-      // without the coverage beside them is how a green mark that means
-      // "nobody checked" gets invented downstream.
-      auditCoverage: auditCoverage(),
-    };
-
-    return sendNoStore(reply, response);
-  });
-
-  app.get('/api/events/tail', async (request, reply) => {
-    const query = request.query as { limit?: string };
-    const limitResult = parseLimit(query.limit);
-
-    if (!limitResult.ok) {
-      return sendNoStore(reply.code(400), { error: limitResult.error });
-    }
-
-    const page = store.listTail(limitResult.limit);
-    const response: PicoEventListResponse = {
-      events: resolveReferenceEvents(page.events, store.memory()),
-      nextCursor: null,
-      hasMore: page.hasMore,
-    };
-
-    return sendNoStore(reply, response);
-  });
-
-  app.post('/api/events', async (request, reply) => {
-    const body = request.body as IncomingEventBody | undefined;
-
-    // ADR 0116 W1: origin is assigned by the server from the write authority
-    // and is never client-assertable - a client that tries is refused loudly
-    // rather than silently corrected.
-    if (isRecord(body) && body.origin !== undefined) {
-      return sendNoStore(reply.code(400), { error: 'origin is assigned by the server and cannot be written.' });
-    }
-
-    // W1's durable label: a row written under the static token - or on the
-    // pre-claim trusted-local path with no credential at all - is
-    // `unattributed`.
-    //
-    // W2 assigns the two W1 left open, and both take the lower of the readings
-    // available:
-    //
-    // - an authenticated Pico identity is `home_member`, not `person_present`.
-    //   The higher class would require proving the writer is the subject person
-    //   of what they are writing, and the write path carries `owner` only as a
-    //   free string. `home_member` is what is actually proven, and a later
-    //   milestone that can prove more may raise it deliberately.
-    // - a Foundation operator is `unattributed`, the vocabulary's own "every-
-    //   thing else". There is no host-administration class, and inventing one
-    //   is an ADR change rather than an implementation detail; ADR 0087 keeps
-    //   host infrastructure separate from Home governance, so administration is
-    //   emphatically not a voice that may instruct.
-    const authority = resolveAuthority(request.headers.authorization);
-    const origin: PicoEventOriginClass =
-      authority.kind === 'pico-identity' ? 'home_member' : 'unattributed';
-
-    // memory.recorded is content-splitting and server-derived (ADR 0069): the
-    // request carries content, the server stores it and records a reference-only
-    // event that never holds the content. It cannot use the generic event path.
-    if (isRecord(body) && body.type === 'memory.recorded') {
-      const memoryRequest = validateMemoryRecordedRequest(body);
-      if (!memoryRequest.ok) {
-        return sendNoStore(reply.code(400), { error: memoryRequest.error });
-      }
-
-      const request_ = memoryRequest.request;
-
-      // A domain_encrypted item's privacy domain becomes a per-domain KEK file
-      // name, so it must satisfy the key-store domain charset (ADR 0072) on
-      // top of the AD charset. Reject at write time (ADR 0073).
-      //
-      // Befund B143. Die Zeichenmenge stand hier ausgeschrieben und war die
-      // einzige, die das Produkt wirklich anwandte - das Protokoll sagte
-      // dreimal etwas Engeres, das niemand fuhr. Seit dem 2026-09-11 ist sie
-      // die Regel und steht in `@pico/protocol/privacy-domain`; hier wird sie
-      // nur noch gefragt.
-      if (memoryCrypto !== undefined && !isPicoPrivacyDomain(request_.privacyDomain)) {
-        return sendNoStore(reply.code(400), {
-          error: 'privacyDomain must match [a-zA-Z0-9_-]{1,128} when memory encryption is enabled.',
-        });
-      }
-
-      // An unknown policy reference would be kept forever by the sweep's
-      // fail-safe rule (ADR 0074), which is safe but silent. Reject a typo here
-      // instead of letting the writer believe expiry was configured.
-      if (request_.retentionPolicyRef !== undefined && store.retentionPolicies().get(request_.retentionPolicyRef) === undefined) {
-        return sendNoStore(reply.code(400), { error: 'retentionPolicyRef does not match a known retention policy.' });
-      }
-
-      // ADR 0118 O1. An optional instant turns this into a time-bound entry.
-      const dueAt = request_.dueAt;
-
-      const memoryItemId = `mem_${randomUUID()}`;
-      const owner = request_.owner ?? request_.deviceId;
-      store.memory().create({
-        memoryItemId,
-        privacyDomain: request_.privacyDomain,
-        owner,
-        controller: request_.controller ?? owner,
-        contentType: request_.contentType,
-        content: request_.content,
-        ...(request_.retentionPolicyRef === undefined ? {} : { retentionPolicyRef: request_.retentionPolicyRef }),
-        ...(memoryCrypto === undefined ? {} : { contentPosture: 'domain_encrypted' as const }),
-        // ADR 0116 W2: the item carries the same server-assigned class as the
-        // reference event it produces. The store is what retrieval reads, so
-        // labeling only the event would leave the retrieved copy unlabeled.
-        origin,
-      });
-      if (typeof dueAt === 'string') {
-        store.setPicoTimeBoundEntryDue({ memoryItemId, dueAt });
-      }
-      // ADR 0129 SR3. A place is a core column, set the same way a due
-      // instant is: the item exists first, and the capability is attached to
-      // it rather than being a second kind of item.
-      if (request_.place !== undefined) {
-        store.setPicoMemoryItemPlace({ memoryItemId, place: request_.place });
-      }
-
-      const recordedPayload: MemoryRecordedPayload = {
-        memoryItemId,
-        privacyDomain: request_.privacyDomain,
-        contentType: request_.contentType,
-        ...(request_.summary === undefined ? {} : { summary: request_.summary }),
-        ...(typeof dueAt === 'string' ? { dueAt } : {}),
-      } as MemoryRecordedPayload;
-
-      const recordedEvent = {
-        ...factory.create({
-          deviceId: request_.deviceId,
-          sessionId: request_.sessionId,
-          // The event names what was recorded. A commitment with an instant is
-          // a different thing from a note, and a reader should not have to
-          // inspect the payload to find that out.
-          type: typeof dueAt === 'string'
-            ? 'memory.time_bound_entry_recorded'
-            : 'memory.recorded',
-          stream: request_.stream,
-          payload: recordedPayload,
-          remoteLamport: request_.lamport,
-          payloadPosture: 'reference_only',
-        }),
-        origin,
-      };
-
-      const recordedAppend = store.append(recordedEvent);
-      if (recordedAppend === 'inserted') {
-        broadcast(recordedEvent);
-      }
-
-      const recordedResponse: PicoEventCreateResponse = { event: recordedEvent, appendResult: recordedAppend };
-      return sendNoStore(reply.code(201), recordedResponse);
-    }
-
-    const validation = validateIncomingEvent(body);
-
-    if (!validation.ok) {
-      return sendNoStore(reply.code(400), { error: validation.error });
-    }
-
-    const event = {
-      ...factory.create({
-        deviceId: validation.body.deviceId,
-        sessionId: validation.body.sessionId,
-        type: validation.body.type,
-        stream: validation.body.stream,
-        payload: validation.body.payload,
-        remoteLamport: validation.body.lamport,
-        payloadPosture: validation.body.payloadPosture,
-      }),
-      origin,
-    };
-
-    const appendResult = store.append(event);
-
-    if (appendResult === 'duplicate_conflict') {
-      return sendNoStore(reply.code(409), { error: 'Event id already exists with different payload.' });
-    }
-
-    if (appendResult === 'inserted') {
-      broadcast(event);
-
-      if (event.type === 'memory.tombstone') {
-        // Best-effort projection: the event log is the source of truth, so a
-        // tombstone for a missing or not-yet-deleted item still records.
-        const tombstone = event.payload as MemoryTombstonePayload;
-        store.memory().tombstone(tombstone.memoryItemId, tombstone.privacyDomain);
-      }
-    }
-
-    const response: PicoEventCreateResponse = { event, appendResult };
-    return sendNoStore(reply.code(201), response);
-  });
-
-  app.get('/ws', {
-    websocket: true,
-    preValidation: async (request, reply) => {
-      if (!isWebSocketOriginAllowed(request.headers.origin, request.headers.host, config.wsAllowedOrigins ?? [])) {
-        return reply.code(403).send({ error: 'WebSocket origin is not allowed.' });
-      }
-
-      // A credential is required once anything claims this host: a configured
-      // token, or a bootstrapped operator. Browsers cannot set headers on a
-      // WebSocket handshake, so they present a short-lived single-use ticket
-      // (ADR 0039); non-browser clients may send a bearer token or session.
-      const realtimeCredentialRequired = config.foundationToken !== undefined || operators.exists();
-
-      if (!realtimeCredentialRequired) {
-        return;
-      }
-
-      const authorization = authorizeRealtimeConnection(
-        request.url,
-        request.headers.authorization,
-        config.foundationToken,
-        realtimeTickets,
-        sessions,
-      );
-
-      if (!authorization.authorized) {
-        return reply
-          .code(401)
-          .header('WWW-Authenticate', 'Bearer realm="Pico Foundation"')
-          .send({ error: 'Foundation realtime credential is required.' });
-      }
-
-      // A single-use ticket is spent here, so the session it stood for has to be
-      // carried across to the handler; the handshake is the only place that
-      // still knows it.
-      if (authorization.sessionDigest !== undefined) {
-        handshakeSessionDigests.set(request, authorization.sessionDigest);
-      }
-    },
-  }, (connection, request) => {
-    const socket = connection as RealtimeSocket;
-    socket.isAlive = true;
-    socket.sessionDigest = handshakeSessionDigests.get(request);
-    handshakeSessionDigests.delete(request);
-    sockets.add(socket);
-    const message: PicoCoreConnectedMessage = { type: realtimeMessageType.coreConnected, deviceId: config.deviceId };
-    socket.send(JSON.stringify(message));
-
-    socket.on('pong', () => {
-      socket.isAlive = true;
-    });
-
-    socket.on('close', () => {
-      sockets.delete(socket);
-    });
+  registerLiveChannelRoutes(app, { liveChannel, config, operators, sessions });
+  registerEventRoutes(app, {
+    store,
+    factory,
+    memoryEncrypted: memoryEncryptionDecision,
+    auditCoverage,
+    resolveAuthority,
+    broadcast,
   });
 
   // ADR 0119 Q4. Sockets that never send a request are bounded by nothing
@@ -4259,251 +3822,4 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
     ?? defaultPicoFoundationMaxConnections;
 
   return app;
-}
-
-function parseEventCursor(rawCursor: string | undefined): { ok: true; cursor: EventCursor | null } | { ok: false; error: string } {
-  if (rawCursor === undefined) {
-    return { ok: true, cursor: null };
-  }
-
-  let parsed: unknown;
-
-  try {
-    parsed = JSON.parse(Buffer.from(rawCursor, 'base64url').toString('utf8')) as unknown;
-  } catch {
-    return { ok: false, error: 'after cursor is invalid.' };
-  }
-
-  if (!isEventCursor(parsed)) {
-    return { ok: false, error: 'after cursor is invalid.' };
-  }
-
-  return { ok: true, cursor: parsed };
-}
-
-function encodeEventCursor(cursor: EventCursor): string {
-  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
-}
-
-function isEventCursor(value: unknown): value is EventCursor {
-  return isRecord(value)
-    && typeof value.eventId === 'string'
-    && value.eventId.trim() !== ''
-    && typeof value.wallTime === 'string'
-    && value.wallTime.trim() !== ''
-    && typeof value.lamport === 'number'
-    && Number.isSafeInteger(value.lamport)
-    && value.lamport >= 0;
-}
-
-function validateIncomingEvent(body: IncomingEventBody | undefined): { ok: true; body: ValidatedIncomingEventBody } | { ok: false; error: string } {
-  if (!isRecord(body)) {
-    return { ok: false, error: 'Request body must be an object.' };
-  }
-
-  if (!isNonEmptyString(body.deviceId, 128) || !isKnownEventType(body.type) || body.payload === undefined) {
-    return { ok: false, error: 'deviceId, type and payload are required.' };
-  }
-
-  if (!writableEventTypes.has(body.type as FoundationEventType)) {
-    return { ok: false, error: 'This event type is reserved for a later Pico Rules, Action Runner or Pico Home API.' };
-  }
-
-  const type = body.type as FoundationEventType;
-
-  if (body.sessionId !== undefined && !isNonEmptyString(body.sessionId, 128)) {
-    return { ok: false, error: 'sessionId must be a non-empty string when provided.' };
-  }
-
-  if (body.stream !== undefined && !isNonEmptyString(body.stream, 256)) {
-    return { ok: false, error: 'stream must be a non-empty string when provided.' };
-  }
-
-  if (body.lamport !== undefined) {
-    if (typeof body.lamport !== 'number' || !Number.isInteger(body.lamport) || body.lamport < 0 || body.lamport > MAX_INCOMING_LAMPORT) {
-      return { ok: false, error: 'lamport is outside the accepted range.' };
-    }
-  }
-
-  const payloadSize = Buffer.byteLength(JSON.stringify(body.payload), 'utf8');
-  if (payloadSize > MAX_PAYLOAD_BYTES) {
-    return { ok: false, error: 'payload is too large.' };
-  }
-
-  const payloadResult = validateFoundationEventPayload(type, body.payload, {
-    maxMessageTextLength: MAX_TEXT_LENGTH,
-    maxAvatarMessageLength: 1_000,
-  });
-
-  if (!payloadResult.ok) {
-    return { ok: false, error: payloadResult.error };
-  }
-
-  // ADR 0116 W1: `system` and `tool` are reserved exactly like the action
-  // vocabulary. A role is earned at the write path, not asserted in the
-  // payload; these two return once a write path exists whose authority
-  // actually is the system or a completed tool run.
-  if (type === 'message.created') {
-    const role = (payloadResult.payload as MessageCreatedPayload).role;
-    if (!(clientWritableMessageCreatedRoles as readonly string[]).includes(role)) {
-      return { ok: false, error: 'This message.created role is reserved for a later system or tool write path.' };
-    }
-  }
-
-  if (body.payloadPosture !== undefined) {
-    if (typeof body.payloadPosture !== 'string' || !payloadPostures.includes(body.payloadPosture as PayloadPosture)) {
-      return { ok: false, error: 'payloadPosture must be a known posture.' };
-    }
-
-    if (!writablePayloadPostures.includes(body.payloadPosture as (typeof writablePayloadPostures)[number])) {
-      return { ok: false, error: 'This payloadPosture is reserved for future memory-referencing events and is not writable yet.' };
-    }
-  }
-
-  return {
-    ok: true,
-    body: {
-      deviceId: body.deviceId,
-      sessionId: body.sessionId as string | undefined,
-      type,
-      stream: body.stream as string | undefined,
-      lamport: body.lamport,
-      payload: payloadResult.payload,
-      payloadPosture: body.payloadPosture as PayloadPosture | undefined,
-    },
-  };
-}
-
-// Read-time reference resolution (ADR 0069): enrich reference_only
-// memory.recorded events with the current resolutionState of their reference
-// target. This is a read projection; the stored event is unchanged.
-function resolveReferenceEvents(events: PicoEvent[], memory: MemoryStore): PicoEvent[] {
-  return events.map((event) => {
-    // ADR 0118 O1. A time-bound entry is a memory item like any other, so it
-    // gets the same read-time resolution; leaving it out would make a reminder
-    // the one reference whose target could vanish unnoticed.
-    if (event.type !== 'memory.recorded'
-      && event.type !== 'memory.time_bound_entry_recorded') {
-      return event;
-    }
-
-    const payload = event.payload as MemoryRecordedPayload;
-    const resolutionState = memory.resolutionState(payload.memoryItemId, payload.privacyDomain);
-    if (event.type !== 'memory.time_bound_entry_recorded') {
-      return { ...event, payload: { ...payload, resolutionState } };
-    }
-    // ADR 0118 O1. Whether an entry has been raised changes after the event
-    // was written, so the event cannot carry it - a surface reading only
-    // events would show every reminder as forever pending. Projected here for
-    // the same reason `resolutionState` is, and the stored event is unchanged.
-    const raisedAt = memory.raisedAt(payload.memoryItemId);
-    return {
-      ...event,
-      payload: {
-        ...payload,
-        resolutionState,
-        ...(raisedAt === undefined ? {} : { raisedAt }),
-      },
-    };
-  });
-}
-
-function validateMemoryRecordedRequest(body: Record<string, unknown>): { ok: true; request: MemoryRecordedRequest } | { ok: false; error: string } {
-  if (!isNonEmptyString(body.deviceId, 128)) {
-    return { ok: false, error: 'deviceId is required.' };
-  }
-
-  if (body.sessionId !== undefined && !isNonEmptyString(body.sessionId, 128)) {
-    return { ok: false, error: 'sessionId must be a non-empty string when provided.' };
-  }
-
-  if (body.stream !== undefined && !isNonEmptyString(body.stream, 256)) {
-    return { ok: false, error: 'stream must be a non-empty string when provided.' };
-  }
-
-  if (body.lamport !== undefined && (typeof body.lamport !== 'number' || !Number.isInteger(body.lamport) || body.lamport < 0 || body.lamport > MAX_INCOMING_LAMPORT)) {
-    return { ok: false, error: 'lamport is outside the accepted range.' };
-  }
-
-  const payload = body.payload;
-  if (!isRecord(payload)) {
-    return { ok: false, error: 'memory.recorded payload must be an object.' };
-  }
-
-  for (const key of Object.keys(payload)) {
-    if (!['privacyDomain', 'contentType', 'content', 'summary', 'owner', 'controller', 'retentionPolicyRef', 'dueAt', 'place'].includes(key)) {
-      return { ok: false, error: `memory.recorded payload has unexpected field: ${key}.` };
-    }
-  }
-
-  if (!isNonEmptyString(payload.privacyDomain, 256) || !isNonEmptyString(payload.contentType, 256) || typeof payload.content !== 'string' || payload.content.trim().length === 0) {
-    return { ok: false, error: 'memory.recorded payload requires privacyDomain, contentType and content.' };
-  }
-
-  if (Buffer.byteLength(payload.content, 'utf8') > MAX_PAYLOAD_BYTES) {
-    return { ok: false, error: 'memory.recorded content is too large.' };
-  }
-
-  if (payload.summary !== undefined && !isNonEmptyString(payload.summary, 1_000)) {
-    return { ok: false, error: 'memory.recorded summary must be a non-empty string when provided.' };
-  }
-
-  if (payload.owner !== undefined && !isNonEmptyString(payload.owner, 256)) {
-    return { ok: false, error: 'memory.recorded owner must be a non-empty string when provided.' };
-  }
-
-  if (payload.controller !== undefined && !isNonEmptyString(payload.controller, 256)) {
-    return { ok: false, error: 'memory.recorded controller must be a non-empty string when provided.' };
-  }
-
-  if (payload.retentionPolicyRef !== undefined && !isNonEmptyString(payload.retentionPolicyRef, 256)) {
-    return { ok: false, error: 'memory.recorded retentionPolicyRef must be a non-empty string when provided.' };
-  }
-
-  // ADR 0118 O1. Canonical, not merely parseable: two spellings of the same
-  // instant sort apart, and this value decides when something reaches the
-  // person.
-  // Befund B52. Hier stand nur die Rundlaufhaelfte - und der Kommentar
-  // darueber sagt selbst, dass dieser Wert entscheidet, wann etwas eine Person
-  // erreicht. `+275760-…` kam durch und sortiert vor jedem gewoehnlichen Jahr.
-  if (payload.dueAt !== undefined && !isPicoInstant(payload.dueAt)) {
-    return { ok: false, error: 'dueAt must be a canonical ISO-8601 instant when provided.' };
-  }
-
-  // ADR 0129 SR3. All three parts or none, refused here so a caller that lost
-  // one is told which rather than meeting a column constraint. The meaning of
-  // the three values is the protocol's, so this cannot drift from what a
-  // location fix considers usable.
-  if (payload.place !== undefined) {
-    try {
-      parsePicoPlace(payload.place);
-    } catch (error) {
-      return {
-        ok: false,
-        error: `place is not a usable position (${error instanceof Error ? error.message : 'unknown'}).`,
-      };
-    }
-  }
-
-  return {
-    ok: true,
-    request: {
-      deviceId: body.deviceId,
-      sessionId: body.sessionId as string | undefined,
-      stream: body.stream as string | undefined,
-      lamport: body.lamport as number | undefined,
-      privacyDomain: payload.privacyDomain,
-      contentType: payload.contentType,
-      content: payload.content,
-      summary: payload.summary as string | undefined,
-      owner: payload.owner as string | undefined,
-      controller: payload.controller as string | undefined,
-      retentionPolicyRef: payload.retentionPolicyRef as string | undefined,
-      dueAt: payload.dueAt as string | undefined,
-    },
-  };
-}
-
-function isKnownEventType(value: unknown): value is PicoEventType {
-  return typeof value === 'string' && knownEventTypes.has(value as PicoEventType);
 }
