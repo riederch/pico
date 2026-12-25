@@ -1039,6 +1039,27 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B292 — die Zeremonie des Move-In hält ihren Zustand selbst (2026-12-25,
+P8).** Seit B289 prüft `home-claim.ts`, was ein Anspruch mitbringt; sein
+Zustand lag weiter offen in `buildApp`. `home-claim-ceremony.ts` hält jetzt den
+Move-In-Code, den Einrichtungs-Nonce und den schwebenden Anspruch, und von
+außen ist keiner davon setzbar: `app.ts` öffnet den Einrichtungsmodus beim
+Start und fragt, ob ein Code aussteht. Beide Routen (`/api/home/setup`,
+`/api/home/claim`) stehen daneben. `app.ts` ist 364 Zeilen kürzer.
+
+Wörtlich, mit drei Ausnahmen. Die Hostschlüssel bleiben in `app.ts`, weil
+Rotation und Wiederherstellung sie ebenso setzen, und werden je Aufruf
+erfragt - *nach* dem Ablauf eines alten Anspruchs, denn der öffnet den
+Einrichtungsmodus neu. `GET /api/home/setup` baute seine Antwort selbst nach,
+obwohl der Kommentar daneben sagte, sie sei mit Pico Link geteilt; jetzt ist
+sie es. Und das Leeren des Zustands beim Home-Reset ist weg: der Reset läuft
+beim Start, bevor es einen Zustand gibt. Das fand eine Pflanzung, die grün blieb.
+
+23 direkte Tests. Ohne Kern-Test waren bis dahin unter anderem: dass ein Anspruch auch
+auf der monotonen Uhr endet, wenn jemand die Wanduhr zurückstellt, dass jede
+der vier Angaben des Absenders zählt, und dass ein offener Live-Kanal mit dem
+Einzug endet. 37 Pflanzungen, alle rot.
+
 **B291 — die Verteilstelle von Pico Link ist nach Themen geteilt (2026-12-25,
 P8).** `dispatchPicoLinkOperation` war eine Funktion von 3.070 Zeilen. In
 `app.ts` steht jetzt nur noch, *welche* Operation aus der Ferne erreichbar ist

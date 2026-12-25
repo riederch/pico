@@ -789,8 +789,19 @@ describe('Pico Home Core app', () => {
     });
     const preClaimSession = bootstrapped.json().session as string;
 
+    const socket = await app.injectWS('/ws', {
+      headers: { authorization: `Bearer ${preClaimSession}` },
+    });
+    let socketClosed = false;
+    (socket as unknown as { once(event: 'close', listener: () => void): void }).once('close', () => {
+      socketClosed = true;
+    });
+
     const { claimResponse } = await claimPicoHomeThroughSealedFlow(app, readMoveInCode(app));
 
+    await vi.waitFor(() => {
+      expect(socketClosed).toBe(true);
+    });
     expect((await probeSession(app, preClaimSession)).statusCode).toBe(401);
     const postClaimSession = await login(app);
     expect((await app.inject({

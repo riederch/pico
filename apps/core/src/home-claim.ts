@@ -48,8 +48,8 @@ import {
  *
  * Eine Vertrauensgrenze, ein Modul: der versiegelte Umschlag, seine Bindung an
  * genau diese Einrichtung, beide Unterschriften und der schwebende Anspruch,
- * der daraus entsteht. Woertlich aus `app.ts` umgezogen; dort bleiben der
- * Zustand der Zeremonie und die Entscheidung, wann sie endet.
+ * der daraus entsteht. Woertlich aus `app.ts` umgezogen; der Zustand der
+ * Zeremonie und ihr Ende liegen in `home-claim-ceremony.ts` (B292).
  */
 
 // A pending claim holds Setup Mode open after the Move-In Code was consumed, so
