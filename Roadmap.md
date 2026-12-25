@@ -1061,6 +1061,26 @@ Zeilen, die vor dieser Änderung abgelaufen sind, bleiben, wie sie sind; das
 Projekt migriert in dieser Phase nicht. Gefunden, weil ein Test zu B293 die
 beiden Löschwege verwechselte.
 
+**B293 — Verwalten und Lesen des Speichers sind zwei Flächen (2026-12-25,
+P8).** Neun Routen verlassen `app.ts`, geteilt nach dem, was sie erlaubt:
+`memory-administration-surface.ts` trägt Verschlüsselung, Aufbewahrungsregeln
+und Shred, Sache des Operators und ohne Inhalt; `memory-content-surface.ts` ist
+die einzige HTTP-Fläche, die entschlüsselten Inhalt herausgibt, und hängt an der
+Leserschaft einer Domäne. Wer hereindarf, entscheidet weiter der Haken in
+`app.ts`. `app.ts` ist 363 Zeilen kürzer.
+
+Wörtlich, mit einer Ausnahme: der Shred fragte, ob ein Schlüsselwerk da ist,
+und fragt jetzt nach der Entscheidung, aus der es entsteht. Die Seitengröße
+teilen sich Ereignisse und Inhalte, sie steht darum in `request-fields.ts`. Die
+Bestätigung eines Termins (`time-bound-entries`) bleibt in `app.ts`: sie ist
+weder Verwaltung noch Lesen.
+
+40 direkte Tests und 46 Pflanzungen, alle rot. Vier waren es zuerst nicht, und
+zwei davon zählen: der Test, dass ohne Leserschaft auch ein *einzelnes* Stück
+verschlossen bleibt, fragte nach einem, das es nicht gab, und bekam seine 404
+von dort; und dass ein gelöschtes Stück seinen eigenen Schlüsselumschlag
+mitnimmt, prüfte niemand.
+
 **B292 — die Zeremonie des Move-In hält ihren Zustand selbst (2026-12-25,
 P8).** Seit B289 prüft `home-claim.ts`, was ein Anspruch mitbringt; sein
 Zustand lag weiter offen in `buildApp`. `home-claim-ceremony.ts` hält jetzt den

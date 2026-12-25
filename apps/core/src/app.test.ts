@@ -5673,7 +5673,7 @@ describe('memory content read API (Gate C)', () => {
     const session = await login(app);
     const auth = { authorization: `Bearer ${session}` };
     await recordMemoryItem(app, session, { privacyDomain: 'domain-readable', content: 'readable' });
-    await recordMemoryItem(app, session, { privacyDomain: 'domain-forbidden', content: 'forbidden' });
+    const forbiddenId = await recordMemoryItem(app, session, { privacyDomain: 'domain-forbidden', content: 'forbidden' });
 
     const readable = await app.inject({ method: 'GET', url: '/api/memory/domains/domain-readable/items', headers: auth });
     expect(readable.statusCode).toBe(200);
@@ -5684,7 +5684,11 @@ describe('memory content read API (Gate C)', () => {
     const forbiddenList = await app.inject({ method: 'GET', url: '/api/memory/domains/domain-forbidden/items', headers: auth });
     expect(forbiddenList.statusCode).toBe(404);
 
-    const forbiddenItem = await app.inject({ method: 'GET', url: '/api/memory/domains/domain-forbidden/items/whatever', headers: auth });
+    // An item that exists: one that does not is a 404 for everybody, and this
+    // asserted exactly that until finding B293.
+    const forbiddenItem = await app.inject({
+      method: 'GET', url: `/api/memory/domains/domain-forbidden/items/${forbiddenId}`, headers: auth,
+    });
     expect(forbiddenItem.statusCode).toBe(404);
 
     await app.close();

@@ -25,7 +25,6 @@ import {
   picoIdentitySuite,
   protocolCapabilities,
   clientWritableMessageCreatedRoles,
-  memoryRetentionModes,
   realtimeMessageType,
   writablePayloadPostures,
   type FoundationEventPayload,
@@ -33,7 +32,6 @@ import {
   type MemoryRecordedPayload,
   type MessageCreatedPayload,
   type PicoEventOriginClass,
-  type MemoryRetentionMode,
   type MemoryTombstonePayload,
   type PayloadPosture,
   type PicoCoreConnectedMessage,
@@ -48,11 +46,7 @@ import {
   type PicoHomeDomainReadGrantLifecycleRecord,
   type PicoHomeDomainReadGrantRecord,
   type PicoHomeContinuityChainResponse,
-  type PicoMemoryContentItem,
-  type PicoMemoryContentListResponse,
   type PicoRealtimeTicketResponse,
-  type PicoRetentionPolicyListResponse,
-  type PicoRetentionPolicyResponse,
   type PicoShareEnvelopeRecord,
   type PicoSystemStatusResponse,
   type PicoSystemVersionResponse,
@@ -163,7 +157,7 @@ import {
   type PicoDepotAttachment,
   type PicoShareEnvelopeStoredRecord,
 } from './event-store.js';
-import type { MemoryContentCursor, MemoryItem, MemoryStore } from './memory-store.js';
+import type { MemoryStore } from './memory-store.js';
 import { HomeMembershipReadership, SoleResidentReadership, type DomainReadership } from './domain-readership.js';
 import { registerWebDashboard } from './static-web.js';
 import { assertKeyStoreSeparation, KeyStore } from './key-store.js';
@@ -202,7 +196,6 @@ import {
   type IdentitySessionProof,
 } from './identity-session.js';
 import { picoLinkPushLedgerHorizonMs } from './link-push-floor.js';
-import { shredDomainWithAudit } from './domain-shred.js';
 import { defaultWebRootPath, type CoreConfig } from './config.js';
 import {
   assertHomeHostKeyStoreSeparation,
@@ -227,7 +220,9 @@ import { createPicoLinkReaderCustodyOperations } from './link-reader-custody-ope
 import { createPicoLinkPresenceOperations } from './link-presence-operations.js';
 import { createPicoLinkModelOperations } from './link-model-operations.js';
 import { createPicoLinkDeviceOperations } from './link-device-operations.js';
-import { isNonEmptyString, isRecord } from './request-fields.js';
+import { registerMemoryAdministrationRoutes } from './memory-administration-surface.js';
+import { registerMemoryContentRoutes } from './memory-content-surface.js';
+import { isNonEmptyString, isRecord, parseLimit } from './request-fields.js';
 import {
   parseIdentitySessionRequest,
   parsePicoHomeDomainReadGrantLifecycleStatement,
@@ -256,8 +251,6 @@ const SERVICE_VERSION = '0.3.2';
 // to SERVICE_VERSION: a packaging or documentation release must not advertise a
 // protocol change that did not happen (ADR 0025).
 const PROTOCOL_VERSION = picoProtocolVersion;
-const DEFAULT_EVENT_LIMIT = 100;
-const MAX_EVENT_LIMIT = 500;
 const MAX_TEXT_LENGTH = 8_000;
 const MAX_PAYLOAD_BYTES = 32 * 1024;
 const REQUEST_BODY_LIMIT_BYTES = MAX_PAYLOAD_BYTES + (8 * 1024);
@@ -4331,235 +4324,13 @@ export async function buildApp(config: CoreConfig): Promise<FastifyInstance> {
     });
   });
 
-  app.get('/api/memory/encryption', async (_request, reply) => {
-    const decided = store.picoMemoryEncryptionDecision();
-    return sendNoStore(reply, {
-      enabled: memoryEncryptionDecision,
-      // Inherited and decided are different facts, and a surface that showed
-      // them alike would be inventing consent.
-      decided: decided !== undefined && !decided.inheritedFromHost,
-      ...(decided === undefined ? {} : { decidedAt: decided.decidedAt }),
-    });
+  registerMemoryAdministrationRoutes(app, {
+    store,
+    memoryEncrypted: memoryEncryptionDecision,
+    appendServerEvent,
+    reconcileShareEnvelopes,
   });
-
-  app.post('/api/memory/encryption', async (request, reply) => {
-    const enabled = (request.body as { enabled?: unknown } | undefined)?.enabled;
-    if (typeof enabled !== 'boolean') {
-      return sendNoStore(reply.code(400), { error: 'invalid_memory_encryption_decision' });
-    }
-    store.decidePicoMemoryEncryption({
-      enabled,
-      at: new Date().toISOString(),
-      inheritedFromHost: false,
-    });
-    return sendNoStore(reply.code(200), {
-      enabled,
-      decided: true,
-      // **Said back rather than left to be discovered.** The key store is
-      // built before this process opened its database, so a decision taken now
-      // is a decision the next start reads. A surface that implied otherwise
-      // would have a person believing their content changed posture while it
-      // sat exactly as it was.
-      appliesAtNextStart: enabled !== memoryEncryptionDecision,
-    });
-  });
-
-  app.get('/api/memory/retention-policies', async (_request, reply) => {
-    const response: PicoRetentionPolicyListResponse = {
-      retentionPolicies: store.retentionPolicies().list(),
-    };
-
-    return sendNoStore(reply, response);
-  });
-
-  app.post('/api/memory/retention-policies', async (request, reply) => {
-    const body = (request.body ?? {}) as Record<string, unknown>;
-    const input = validateRetentionPolicyBody(body, { requireFullShape: true });
-
-    if (!input.ok) {
-      return sendNoStore(reply.code(400), { error: input.error });
-    }
-
-    let policy: PicoRetentionPolicyResponse;
-
-    try {
-      policy = store.retentionPolicies().create({
-        retentionPolicyId: input.value.retentionPolicyId as string,
-        displayName: input.value.displayName as string,
-        mode: input.value.mode as MemoryRetentionMode,
-        ...(input.value.maxAgeDays === undefined ? {} : { maxAgeDays: input.value.maxAgeDays }),
-      });
-    } catch (error) {
-      return sendNoStore(reply.code(400), { error: (error as Error).message });
-    }
-
-    return reply.code(201).header('Cache-Control', 'no-store').send(policy);
-  });
-
-  app.get('/api/memory/retention-policies/:retentionPolicyId', async (request, reply) => {
-    const { retentionPolicyId } = request.params as { retentionPolicyId: string };
-    const policy = store.retentionPolicies().get(retentionPolicyId);
-
-    if (policy === undefined) {
-      return sendNoStore(reply.code(404), { error: 'Retention policy not found.' });
-    }
-
-    return sendNoStore(reply, policy);
-  });
-
-  app.put('/api/memory/retention-policies/:retentionPolicyId', async (request, reply) => {
-    const { retentionPolicyId } = request.params as { retentionPolicyId: string };
-    const body = (request.body ?? {}) as Record<string, unknown>;
-    const input = validateRetentionPolicyBody(body, { requireFullShape: false });
-
-    if (!input.ok) {
-      return sendNoStore(reply.code(400), { error: input.error });
-    }
-
-    if (input.value.retentionPolicyId !== undefined && input.value.retentionPolicyId !== retentionPolicyId) {
-      return sendNoStore(reply.code(400), { error: 'retentionPolicyId cannot be changed.' });
-    }
-
-    if (store.retentionPolicies().get(retentionPolicyId) === undefined) {
-      return sendNoStore(reply.code(404), { error: 'Retention policy not found.' });
-    }
-
-    try {
-      // An edit takes effect at the next sweep for every item that references
-      // this policy (ADR 0074): policies are inspectable and revocable, so
-      // shortening one can expire existing items sooner.
-      const policy = store.retentionPolicies().update(retentionPolicyId, {
-        ...(input.value.displayName === undefined ? {} : { displayName: input.value.displayName as string }),
-        ...(input.value.mode === undefined ? {} : { mode: input.value.mode as MemoryRetentionMode }),
-        ...('maxAgeDays' in body ? { maxAgeDays: input.value.maxAgeDays } : {}),
-      });
-
-      return sendNoStore(reply, policy);
-    } catch (error) {
-      return sendNoStore(reply.code(400), { error: (error as Error).message });
-    }
-  });
-
-  app.delete('/api/memory/retention-policies/:retentionPolicyId', async (request, reply) => {
-    const { retentionPolicyId } = request.params as { retentionPolicyId: string };
-
-    // Revoking a policy never deletes memory: items that still reference it
-    // fall back to fail-safe keep (ADR 0074).
-    if (store.retentionPolicies().delete(retentionPolicyId) === 'not_found') {
-      return sendNoStore(reply.code(404), { error: 'Retention policy not found.' });
-    }
-
-    return reply.code(204).send();
-  });
-
-  app.post('/api/memory/domains/:privacyDomain/shred', async (request, reply) => {
-    const { privacyDomain } = request.params as { privacyDomain: string };
-    const body = (request.body ?? {}) as { confirm?: unknown; reason?: unknown };
-
-    // The preHandler proved a confirmation exists; it must also name this
-    // domain, so a mis-addressed request cannot shred a different one.
-    if (body.confirm !== privacyDomain) {
-      return sendNoStore(reply.code(400), {
-        error: 'confirm must repeat the exact privacy domain being shredded.',
-      });
-    }
-
-    if (body.reason !== undefined && !isNonEmptyString(body.reason, 1_000)) {
-      return sendNoStore(reply.code(400), { error: 'reason must be a non-empty string when provided.' });
-    }
-
-    // Without encryption there are no keys to destroy, so a "shred" would
-    // remove nothing while sounding final. Refuse rather than lie (ADR 0070).
-    if (memoryCrypto === undefined) {
-      return sendNoStore(reply.code(409), {
-        error: 'Crypto-shred requires memory encryption. Content is plaintext at rest, so destroying keys would protect nothing.',
-      });
-    }
-
-    const {
-      removedKeyVersions, removedObservations, forgottenRecalls, forgottenParkingDecisions,
-    } = shredDomainWithAudit(
-      store.memory(),
-      (audit) => {
-        appendServerEvent('memory.domain_shredded', audit);
-      },
-      {
-        privacyDomain,
-        ...(body.reason === undefined ? {} : { reason: body.reason as string }),
-      },
-      // ADR 0129 SR2. The observation buffer is a store the core owns, so the
-      // shred reaches it too. Deleted rather than made unreadable: these rows
-      // carry no key envelope, and data designed not to outlive its window has
-      // nothing worth leaving behind undecryptable.
-      (domain) => store.deletePicoObservationsInDomain(domain),
-      // ADR 0049 with ADR 0071. And the recall history, which holds the same
-      // words in the clear. Cleared rather than deleted: the row is the handle
-      // a person has on a memory item they kept (ADR 0126).
-      (domain) => store.picoModelJobQueue()
-        .forgetDomainRecalls({ privacyDomain: domain, at: new Date().toISOString() }),
-      // ADR 0129 SR4. Und was eine Person ueber einen Parkort gesagt hat: der
-      // Uebergang darin ist selbst eine Aussage darueber, wann sie gefahren
-      // ist, und nichts daran wird von einem zerstoerten Schluessel unlesbar.
-      (domain) => store.forgetPicoParkingDecisions(domain),
-    );
-
-    request.log.warn(
-      {
-        privacyDomain, removedKeyVersions, removedObservations, forgottenRecalls,
-        forgottenParkingDecisions,
-      },
-      'Privacy domain crypto-shredded.',
-    );
-    reconcileShareEnvelopes();
-
-    return sendNoStore(reply, { privacyDomain, removedKeyVersions });
-  });
-
-  // Memory content read API (ADR 0075 Gate C, ADR 0077). Readership for the
-  // target domain was already enforced in the onRequest hook (domain-content).
-  // Here we only page and resolve content: the store decrypts in-process and
-  // reports contentUnavailable for a crypto-shredded item (ADR 0071); the API
-  // adds no at-rest or transport confidentiality (ADR 0077 C7).
-  app.get('/api/memory/domains/:privacyDomain/items', async (request, reply) => {
-    const { privacyDomain } = request.params as { privacyDomain: string };
-    const query = request.query as { limit?: string; after?: string };
-
-    const limitResult = parseLimit(query.limit);
-    if (!limitResult.ok) {
-      return sendNoStore(reply.code(400), { error: limitResult.error });
-    }
-
-    const cursorResult = parseMemoryContentCursor(query.after);
-    if (!cursorResult.ok) {
-      return sendNoStore(reply.code(400), { error: cursorResult.error });
-    }
-
-    const page = store.memory().listInDomainPage(privacyDomain, {
-      limit: limitResult.limit,
-      after: cursorResult.cursor,
-    });
-
-    const response: PicoMemoryContentListResponse = {
-      items: page.items.map(toMemoryContentItem),
-      nextCursor: page.nextCursor === null ? null : encodeMemoryContentCursor(page.nextCursor),
-      hasMore: page.hasMore,
-    };
-
-    return sendNoStore(reply, response);
-  });
-
-  app.get('/api/memory/domains/:privacyDomain/items/:memoryItemId', async (request, reply) => {
-    const { privacyDomain, memoryItemId } = request.params as { privacyDomain: string; memoryItemId: string };
-    const item = store.memory().getInDomain(memoryItemId, privacyDomain);
-
-    // Deleted and tombstoned items are not content; a missing item and a
-    // non-readable one answer the same way (ADR 0077 C4/C5).
-    if (item === undefined || item.deletionState !== 'active') {
-      return sendNoStore(reply.code(404), { error: 'Not found.' });
-    }
-
-    return sendNoStore(reply, toMemoryContentItem(item));
-  });
+  registerMemoryContentRoutes(app, { store });
 
   app.post('/api/realtime/tickets', async (request, reply) => {
     // Tickets exist to carry a credential through a browser WebSocket handshake.
@@ -4926,20 +4697,6 @@ function publicPicoShareEnvelope(stored: PicoShareEnvelopeStoredRecord): {
   };
 }
 
-function parseLimit(rawLimit: string | undefined): { ok: true; limit: number } | { ok: false; error: string } {
-  if (rawLimit === undefined) {
-    return { ok: true, limit: DEFAULT_EVENT_LIMIT };
-  }
-
-  if (!/^[1-9]\d*$/.test(rawLimit)) {
-    return { ok: false, error: 'limit must be a positive integer.' };
-  }
-
-  const limit = Number.parseInt(rawLimit, 10);
-
-  return { ok: true, limit: Math.min(limit, MAX_EVENT_LIMIT) };
-}
-
 function parseEventCursor(rawCursor: string | undefined): { ok: true; cursor: EventCursor | null } | { ok: false; error: string } {
   if (rawCursor === undefined) {
     return { ok: true, cursor: null };
@@ -4962,62 +4719,6 @@ function parseEventCursor(rawCursor: string | undefined): { ok: true; cursor: Ev
 
 function encodeEventCursor(cursor: EventCursor): string {
   return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
-}
-
-/**
- * Projects a stored memory item to the content read shape (ADR 0077). Carries
- * the already-readable metadata and exactly one of content / contentUnavailable;
- * the unverified stored owner/controller are omitted (C2), and so is the key
- * envelope reference, which is key plumbing and not content.
- */
-function toMemoryContentItem(item: MemoryItem): PicoMemoryContentItem {
-  return {
-    memoryItemId: item.memoryItemId,
-    privacyDomain: item.privacyDomain,
-    contentType: item.contentType,
-    contentPosture: item.contentPosture,
-    deletionState: item.deletionState,
-    ...(item.retentionPolicyRef === undefined ? {} : { retentionPolicyRef: item.retentionPolicyRef }),
-    ...(item.content === undefined ? {} : { content: item.content }),
-    ...(item.contentUnavailable === undefined ? {} : { contentUnavailable: item.contentUnavailable }),
-    // ADR 0116 W2: content and its class leave together, or the receiver has
-    // no way to tell whether what it just read may instruct.
-    ...(item.origin === undefined ? {} : { origin: item.origin }),
-    // ADR 0136 BR6 with ADR 0117 X5. Provenance leaves with the content for
-    // the same reason the origin class does: a receiver that gets the text and
-    // not where it came from has no way to present it as anything but Pico's.
-    ...(item.derivedFrom === undefined ? {} : { derivedFrom: item.derivedFrom }),
-    createdAt: item.createdAt,
-    updatedAt: item.updatedAt,
-  };
-}
-
-function parseMemoryContentCursor(rawCursor: string | undefined): { ok: true; cursor: MemoryContentCursor | null } | { ok: false; error: string } {
-  if (rawCursor === undefined) {
-    return { ok: true, cursor: null };
-  }
-
-  let parsed: unknown;
-
-  try {
-    parsed = JSON.parse(Buffer.from(rawCursor, 'base64url').toString('utf8')) as unknown;
-  } catch {
-    return { ok: false, error: 'after cursor is invalid.' };
-  }
-
-  if (!isMemoryContentCursor(parsed)) {
-    return { ok: false, error: 'after cursor is invalid.' };
-  }
-
-  return { ok: true, cursor: parsed };
-}
-
-function encodeMemoryContentCursor(cursor: MemoryContentCursor): string {
-  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
-}
-
-function isMemoryContentCursor(value: unknown): value is MemoryContentCursor {
-  return isRecord(value) && typeof value.createdAt === 'string' && typeof value.memoryItemId === 'string';
 }
 
 function isEventCursor(value: unknown): value is EventCursor {
@@ -5143,66 +4844,6 @@ function resolveReferenceEvents(events: PicoEvent[], memory: MemoryStore): PicoE
   });
 }
 
-interface RetentionPolicyBody {
-  retentionPolicyId?: string;
-  displayName?: string;
-  mode?: string;
-  maxAgeDays?: number;
-}
-
-/**
- * Validates the request shape only. The mode/maxAgeDays combination rules live
- * in RetentionPolicyStore, so create and update cannot drift apart.
- */
-function validateRetentionPolicyBody(
-  body: Record<string, unknown>,
-  options: { requireFullShape: boolean },
-): { ok: true; value: RetentionPolicyBody } | { ok: false; error: string } {
-  for (const key of Object.keys(body)) {
-    if (!['retentionPolicyId', 'displayName', 'mode', 'maxAgeDays'].includes(key)) {
-      return { ok: false, error: `retention policy has unexpected field: ${key}.` };
-    }
-  }
-
-  if (options.requireFullShape && !isNonEmptyString(body.retentionPolicyId, 256)) {
-    return { ok: false, error: 'retentionPolicyId is required.' };
-  }
-
-  if (body.retentionPolicyId !== undefined && !isNonEmptyString(body.retentionPolicyId, 256)) {
-    return { ok: false, error: 'retentionPolicyId must be a non-empty string when provided.' };
-  }
-
-  if (options.requireFullShape && !isNonEmptyString(body.displayName, 256)) {
-    return { ok: false, error: 'displayName is required.' };
-  }
-
-  if (body.displayName !== undefined && !isNonEmptyString(body.displayName, 256)) {
-    return { ok: false, error: 'displayName must be a non-empty string when provided.' };
-  }
-
-  if (options.requireFullShape && !isRetentionMode(body.mode)) {
-    return { ok: false, error: `mode must be one of: ${memoryRetentionModes.join(', ')}.` };
-  }
-
-  if (body.mode !== undefined && !isRetentionMode(body.mode)) {
-    return { ok: false, error: `mode must be one of: ${memoryRetentionModes.join(', ')}.` };
-  }
-
-  if (body.maxAgeDays !== undefined && (typeof body.maxAgeDays !== 'number' || !Number.isInteger(body.maxAgeDays) || body.maxAgeDays < 1)) {
-    return { ok: false, error: 'maxAgeDays must be a positive whole number of days when provided.' };
-  }
-
-  return {
-    ok: true,
-    value: {
-      ...(body.retentionPolicyId === undefined ? {} : { retentionPolicyId: body.retentionPolicyId as string }),
-      ...(body.displayName === undefined ? {} : { displayName: body.displayName as string }),
-      ...(body.mode === undefined ? {} : { mode: body.mode as string }),
-      ...(body.maxAgeDays === undefined ? {} : { maxAgeDays: body.maxAgeDays as number }),
-    },
-  };
-}
-
 function validateMemoryRecordedRequest(body: Record<string, unknown>): { ok: true; request: MemoryRecordedRequest } | { ok: false; error: string } {
   if (!isNonEmptyString(body.deviceId, 128)) {
     return { ok: false, error: 'deviceId is required.' };
@@ -5301,8 +4942,4 @@ function validateMemoryRecordedRequest(body: Record<string, unknown>): { ok: tru
 
 function isKnownEventType(value: unknown): value is PicoEventType {
   return typeof value === 'string' && knownEventTypes.has(value as PicoEventType);
-}
-
-function isRetentionMode(value: unknown): value is MemoryRetentionMode {
-  return typeof value === 'string' && (memoryRetentionModes as readonly string[]).includes(value);
 }
