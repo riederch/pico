@@ -1039,6 +1039,24 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B295 — die Autoritätsressourcen haben eigene Flächen (2026-12-25, P8).**
+`home-authority-surface.ts` trägt Mitgliedschaft, Leserecht, Frische-Nachweis
+und die zwei Sammelrufe von Pico Link; `share-envelope-surface.ts` die
+Ausstellung der Freigabe-Umschläge. Beide Türen, Route und Link, führen zu
+denselben Vorgängen. Zugangsklassen, der Haken und die Frage, ob der Absender
+der Home Host Pico ist, bleiben in `app.ts`. Wörtlich umgezogen, `app.ts` ist
+436 Zeilen kürzer.
+
+Drei Prüfungen lasen die Sammelrufe fest aus `app.ts`, jede mit eigener Kopie.
+Zwei wären rot geworden; `link:walk` hätte die Ressourcen still aus der Zählung
+verloren. Sie teilen sich jetzt `scripts/authority-resources.mjs`, das jede
+Quelle des Kerns liest und abbricht, wenn es einen Sammelruf nicht findet.
+
+Eine Pflanzung blieb zuerst grün und zählt: `POST /api/home/domain-read-grants`
+ließ sich auf `authenticated` herabsetzen, ohne dass ein Test es merkte. Nur an
+einem Bewohner, der nicht Home Host Pico ist, unterscheiden sich die Klassen,
+und den schickte niemand. Er fragt jetzt alle 22 Routen der Klasse ab.
+
 **B294 — was eine Regel löscht, verlor den Ort nicht (2026-12-25).** B251 hat
 das Löschen durch eine Person repariert: der Ort geht mit dem Inhalt, seit
 Entscheidung 20 auch die Herkunft. Daneben stand ein zweites Löschen.

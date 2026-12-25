@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPicoLinkDirectOperations } from './link-operations.mjs';
+import { picoServedAuthorityResources } from './authority-resources.mjs';
 
 /**
  * Welche Link-Operationen ein echtes Home je von einem echten Client
@@ -184,17 +185,8 @@ const refusedOnly = new Set(entries
  * ADR 0107 D4. Die Ressourcen hinter den zwei Sammelrufen, aus dem Home
  * gelesen statt danebengeschrieben.
  */
-const homeSource = readFileSync(join(repoRoot, 'apps', 'core', 'src', 'app.ts'), 'utf8');
-const servedResources = new Set();
-for (const name of ['executeHomeAuthorityList', 'executeHomeAuthoritySubmit']) {
-  const body = new RegExp(`function ${name}\\(([\\s\\S]*?)\\n  \\}`, 'u').exec(homeSource);
-  if (body === null) {
-    continue;
-  }
-  for (const found of body[1].matchAll(/case '(\w+)':/gu)) {
-    servedResources.add(found[1]);
-  }
-}
+const served = picoServedAuthorityResources();
+const servedResources = new Set([...served.list, ...served.submit]);
 const acceptedResources = new Set(entries
   .filter((entry) => wasAccepted(entry) && entry.resource !== undefined)
   .map((entry) => entry.resource));

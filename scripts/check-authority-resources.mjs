@@ -1,6 +1,7 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { picoServedAuthorityResources } from './authority-resources.mjs';
 
 /**
  * Jede Ressource, die ein Client nennt, nimmt der Home auch an.
@@ -21,7 +22,6 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = join(fileURLToPath(new URL('..', import.meta.url)));
 const errors = [];
 
-const homeSource = readFileSync(join(repoRoot, 'apps', 'core', 'src', 'app.ts'), 'utf8');
 /**
  * **Beide Vokabulare**, und die Prüfung sagt genau das: `home.authority.submit`
  * nimmt Aufzeichnungen entgegen, `home.authority.list` gibt sie heraus, und
@@ -30,8 +30,8 @@ const homeSource = readFileSync(join(repoRoot, 'apps', 'core', 'src', 'app.ts'),
  * gelernt hat**. Welches der beiden es ist, entscheidet die Aufrufstelle, und
  * ein Namensvergleich sähe das nicht.
  */
-const accepted = [...homeSource.matchAll(/switch \(args\.resource\) \{([\s\S]*?)\n    \}/gu)]
-  .flatMap(([, block]) => [...block.matchAll(/case '([a-z_]+)':/gu)].map(([, name]) => name));
+const served = picoServedAuthorityResources();
+const accepted = [...served.submit, ...served.list];
 
 /**
  * Die geschlossene Liste des Protokolls - die Seite, die ein Client benutzt.

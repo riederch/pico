@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { picoServedAuthorityResources } from './authority-resources.mjs';
 import { readPicoLinkDirectOperations } from './link-operations.mjs';
 
 /**
@@ -173,22 +174,8 @@ const callers = sources.filter((path) =>
  * Client-Funktion nennt, die niemand ruft, besteht - dieselbe Krankheit eine
  * Ebene tiefer, und ein dritter Prüfer.
  */
-const dispatchers = ['executeHomeAuthorityList', 'executeHomeAuthoritySubmit'];
-const homeSource = readFileSync(join(repoRoot, 'apps/core/src/app.ts'), 'utf8');
-const resources = new Set();
-for (const name of dispatchers) {
-  const body = homeSource.match(
-    new RegExp(`function ${name}\\(([\\s\\S]*?)\\n  \\}`));
-  if (body === null) {
-    continue;
-  }
-  for (const found of body[1].matchAll(/case '(\w+)':/g)) {
-    resources.add(found[1]);
-  }
-}
-if (resources.size === 0) {
-  errors.push('no authority resources found - this rule is guarding nothing');
-}
+const served = picoServedAuthorityResources();
+const resources = new Set([...served.list, ...served.submit]);
 const unaskedResources = [...resources].filter((resource) =>
   !callers.some((path) => text.get(path).includes(`'${resource}'`)));
 

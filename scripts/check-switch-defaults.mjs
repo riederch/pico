@@ -39,7 +39,7 @@ const roots = ['apps', 'packages', 'modules'];
  * liest sich wie ein Urteil ueber heute.
  */
 const argued = new Map([
-  ['apps/core/src/app.ts|args.resource', 'the resource name arrives as a string inside a request, and an unknown one is a named refusal (`unknown_authority_resource`), not a sentence about a known one'],
+  ['apps/core/src/home-authority-surface.ts|args.resource', 'the resource name arrives as a string inside a request, and an unknown one is a named refusal (`unknown_authority_resource`), not a sentence about a known one'],
   ['apps/vault-daemon/src/protocol.ts|family', 'the reader branches over a string from the socket; an unknown family is refused by name, and `ceremony-family.test.ts` holds that every declared family reaches a case (B271)'],
   ['apps/relay/src/operator.ts|route', 'a URL path from outside; everything unknown answers 404 exactly as an unknown public route does (ADR 0154)'],
   ['packages/protocol/src/planner-reader.ts|type', 'a value type from a record being read; an unknown one throws `invalid_pico_reader_value_type`'],

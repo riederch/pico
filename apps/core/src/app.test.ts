@@ -3359,6 +3359,44 @@ describe('Pico Home Core app', () => {
     });
     expect(session.statusCode).toBe(201);
 
+    // Wohnen heisst nicht verwalten (ADR 0087, Befund B295): dieselbe Sitzung,
+    // die gleich lesen darf, erreicht keine Route der Autoritaetsweitergabe.
+    // Ein Bewohner ist der einzige, an dem sich die Klasse von `authenticated`
+    // unterscheidet; jeder andere Aufrufer faellt schon vorher heraus.
+    for (const [method, path] of [
+      ['POST', 'memberships'],
+      ['POST', 'membership-lifecycle'],
+      ['GET', 'memberships'],
+      ['POST', 'domain-read-grants'],
+      ['POST', 'domain-read-grant-lifecycle'],
+      ['GET', 'domain-read-grants'],
+      ['POST', 'reader-key-freshness-checkpoints'],
+      ['POST', 'share-envelope-issuance'],
+      ['POST', 'share-envelopes'],
+      ['GET', 'share-envelopes'],
+      ['POST', 'reader-custody/domains'],
+      ['GET', 'reader-custody/domains'],
+      ['POST', 'reader-custody/reader-grants'],
+      ['GET', 'reader-custody/reader-grants'],
+      ['POST', 'reader-custody/reader-grant-lifecycle'],
+      ['POST', 'reader-custody/writer-grants'],
+      ['GET', 'reader-custody/writer-grants'],
+      ['POST', 'reader-custody/writer-grant-lifecycle'],
+      ['POST', 'reader-custody/kek-rotations'],
+      ['GET', 'reader-custody/kek-rotations'],
+      ['POST', 'reader-custody/items'],
+      ['GET', 'reader-custody/items'],
+    ] as const) {
+      const refused = await app.inject({
+        method,
+        url: `/api/home/${path}`,
+        headers: { authorization: `Bearer ${session.json().session as string}` },
+        ...(method === 'POST' ? { payload: {} } : {}),
+      });
+      expect([refused.statusCode, refused.json()], `${method} ${path}`)
+        .toEqual([401, { error: 'Current Pico Home authority relay session is required.' }]);
+    }
+
     // Etwas zu teilen, und damit eine Schluesselversion fuer die Domaene.
     await recordMemoryItem(app, operatorSession, {
       privacyDomain: 'domain-journal',
