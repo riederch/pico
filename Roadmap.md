@@ -1039,6 +1039,14 @@ der nächste Start bekommt einen frischen. Wer wohnen bleibt, sagt es —
 `ClientService`, weil sie sich den Prozess mit der Fläche teilen und ein
 `System.exit` dort das Fenster mitten in einer Zeremonie mitnähme.
 
+**B298 — ein Ort wurde geprüft und dann vergessen (2026-12-25).** ADR 0129 SR3
+lässt eine Person über `POST /api/events` festhalten, wo etwas war, ohne
+Sensor. Der Leser prüfte die drei Werte, lehnte einen unvollständigen Ort ab
+und reichte einen brauchbaren nicht weiter: 201, und in der Zeile stand
+nichts. So war es seit dem Tag, an dem SR3 als umgesetzt galt. Die Tests fuhren
+den Store oder den Weg über Pico Link, nie diese Tür. Der Ort steht jetzt am
+Eintrag und nicht im Ereignis, denn wo jemand war, ist Inhalt.
+
 **B297 — Ereignisse und der Live-Kanal haben eigene Flächen (2026-12-25, P8).**
 Drei Module nach drei Fragen: `event-intake.ts` liest, was jemand einreichen
 darf, und schreibt nichts; `event-surface.ts` beschreibt und liest das

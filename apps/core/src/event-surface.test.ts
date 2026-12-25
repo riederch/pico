@@ -163,6 +163,17 @@ describe('recording a memory', () => {
       .toMatchObject([{ memoryItemId: event.payload.memoryItemId, dueAt }]);
   });
 
+  it('keeps the place it was given, and none where none was (B298)', async () => {
+    const { store, remember } = openSurface();
+    const place = { latitudeDeg: 48.2, longitudeDeg: 16.37, accuracyM: 12 };
+    const parked = (await remember({ place })).body.event;
+    expect(store.picoMemoryItemPlace(parked.payload.memoryItemId)).toEqual(place);
+    // Where somebody was is content: the log refers to it and does not say it.
+    expect(JSON.stringify(parked)).not.toContain('48.2');
+    const note = (await remember()).body.event;
+    expect(store.picoMemoryItemPlace(note.payload.memoryItemId)).toBeUndefined();
+  });
+
   it('names a policy it does not know instead of keeping the item forever', async () => {
     const { store, remember } = openSurface();
     expect(await remember({ retentionPolicyRef: 'kurz' })).toEqual({

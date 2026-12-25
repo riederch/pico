@@ -98,6 +98,7 @@ describe('a memory to record', () => {
   it('hands on every field it accepts', () => {
     const optional = {
       summary: 'kurz', owner: 'o', controller: 'c', retentionPolicyRef: 'r', dueAt: '2026-12-25T12:00:00.000Z',
+      place: { latitudeDeg: 48.2, longitudeDeg: 16.37, accuracyM: 12 },
     };
     expect(validateMemoryRecordedRequest({
       ...memory, sessionId: 's', stream: 'chat', lamport: 3, payload: { ...memoryPayload, ...optional },

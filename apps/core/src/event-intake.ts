@@ -227,9 +227,10 @@ export function validateMemoryRecordedRequest(body: Record<string, unknown>): { 
   // one is told which rather than meeting a column constraint. The meaning of
   // the three values is the protocol's, so this cannot drift from what a
   // location fix considers usable.
+  let place: MemoryRecordedRequest['place'];
   if (payload.place !== undefined) {
     try {
-      parsePicoPlace(payload.place);
+      place = parsePicoPlace(payload.place);
     } catch (error) {
       return {
         ok: false,
@@ -253,6 +254,8 @@ export function validateMemoryRecordedRequest(body: Record<string, unknown>): { 
       controller: payload.controller as string | undefined,
       retentionPolicyRef: payload.retentionPolicyRef as string | undefined,
       dueAt: payload.dueAt as string | undefined,
+      // Befund B298: geprueft wurde er immer, weitergereicht nie.
+      place,
     },
   };
 }
